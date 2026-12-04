@@ -143,9 +143,9 @@ local function advanced_bar(state: State): Node
 		table.insert(items, btn("取消", "advanced-cancel", "继续使用原生预览"))
 	else
 		local busy = state.launching or state.saving or state.loading or state.draft ~= nil or state.destination ~= nil or state.journal.count > 0
-		local tip = if state.journal.count > 0 or state.draft then "请先保存当前修改" else "直接打开当前文件，不创建工作区"
-		table.insert(items, btn("在 Tern 中编辑", "advanced-tern", "本机高级编辑器 · " .. tip, busy))
-		table.insert(items, btn("在默认浏览器中编辑", "advanced-browser", "使用 Windows 默认浏览器 · " .. tip, busy))
+		local pending = state.journal.count > 0 or state.draft ~= nil
+		table.insert(items, btn("在 Tern 中编辑", "advanced-tern", if pending then "请先保存当前修改" else "在新的 Tern 标签页中编辑", busy))
+		table.insert(items, btn("在默认浏览器中编辑", "advanced-browser", if pending then "请先保存当前修改" else "使用 Windows 默认浏览器", busy))
 	end
 	if state.launchMessage then table.insert(items, muted(state.launchMessage)) end
 	return ui.el("div", { key = "advanced", class = "op-edit-tools op-advanced" }, items)
@@ -180,8 +180,7 @@ local function edit_bar(state: State): Node
 	else
 		local rev = M.revision(state)
 		if not rev then
-			local meta = state.meta :: model.Meta
-			table.insert(items, ui.el("span", { class = "op-edit-status", text = "只读 · " .. (meta.readonlyReason or "此格式仅支持预览") }))
+			table.insert(items, ui.el("span", { class = "op-edit-status", text = "只读" }))
 		else
 			local selected = state.paragraph ~= nil or (state.sel ~= nil and state.sel.kind == "cell")
 			local busy = state.saving or state.loading

@@ -34,11 +34,18 @@ env.tern.process.spawn=function(argv,opts) build={argv=argv,opts=opts} end
 action("advanced-install");env.drain();assert(build and build.argv[4]:match("editor_setup%.py$") and build.argv[6]:match("engine$"))
 build.opts.exit({status=0});env.drain();assert(cx.target==runtime.viewerScheme.."tern/"..url and not state.installFor)
 -- The actual button intents differ even when Tern's link preference is the opposite.
-require("../window"); local route=env.links[1];local choice,scoped=nil,true
-local w={hosts={current=function() return {kind="local"} end},session={pane=function(_,id) if scoped and id==1 then return {kind="plugin",block="tern-office.doc"} end end},
-	browser={call=function(_,op) choice=op;return {next=function() end} end},toast=function() end}
+require("../window"); local route=env.links[1];local choice,scoped,complete=nil,true,nil
+local moved,closed,toasted,tab = nil,nil,nil,19
+local w={hosts={current=function() return {kind="local"} end},session={pane=function(_,id) if scoped and id==1 then return {pane=1,kind="plugin",block="tern-office.doc"} end end},
+	browser={call=function(_,op) choice=op;return {next=function(_,fn) complete=fn end} end},
+	layout={move_to_new_tab=function(_,id,session,reveal) assert(not session and reveal.focus); moved=id;return tab end,close=function(_,id) closed=id end},
+	toast=function(_,_,msg) toasted=msg end}
 local function link(mode,target) return route({url=runtime.viewerScheme..mode.."/"..target,pane=1},w) end
-assert(link("tern",url).handled and choice.url==url and choice.owner==1 and choice.how=="beside");choice=nil
+assert(link("tern",url).handled and choice.url==url and choice.owner==1 and choice.show==false and not choice.how)
+complete({ok={block=8}},nil,w);assert(moved==8 and not closed and not toasted,"only the new browser moves; the source keeps its tab")
+tab=nil;link("tern",url);complete({ok={block=9}},nil,w);assert(closed==9 and toasted,"failed placement closes the parked browser")
+moved=nil;link("tern",url);scoped=false;complete({ok={block=10}},nil,w);assert(not moved and closed==10,"closed source cannot leave a parked browser or reveal a stale tab");scoped=true
+choice=nil
 local external=0;env.process=function(argv,opts) external+=1;assert(opts.stdin==url and not string.find(table.concat(argv),url,1,true));assert(argv[1]:lower():match("system32\\windowspowershell\\v1%.0\\powershell%.exe$"));return {status=0} end
 assert(link("browser",url).handled and external==1 and not choice)
 for _,bad in {url.."?target=file",(url:gsub("localhost:","localhost.example.org:")),(url:gsub("49412","65536"))} do link("tern",bad);link("browser",bad) end

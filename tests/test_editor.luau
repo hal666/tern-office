@@ -187,7 +187,7 @@ do
 	b.action("review-discard"); b.action("review-confirm-discard"); b.type_cell(1,1,"重做")
 	b.key("s",nil,true); b.drain(); eq(b.save[1].revision,"external replacement","new draft binds to replacement revision")
 	b.revision = nil; b.reason = "工作簿受保护"; b.action("reload"); b.drain()
-	assert(has_text(b.view().dock,"只读 · 工作簿受保护"),"package-level read-only reason visible")
+	assert(has_text(b.view().dock,"只读") and not has_text(b.view().dock,b.reason),"toolbar shows just the read-only status")
 	local count = #b.inspect; b.cell(1,1,"edit-cell"); b.key("f2"); eq(#b.inspect,count,"no edit without capability")
 	local other = book([[C:\测试\含宏.xlsm]]); other.cell(1,1,"edit-cell"); other.key("s",nil,true)
 	eq(#other.inspect,0,"other extensions stay read-only even with a revision"); eq(#other.save,0,"cannot save macro workbook")

@@ -152,6 +152,6 @@ macro.action("word-edit", select(2, macro.node("main", "wp10"))); macro.key("f2"
 eq(macro.field(), nil, "macro documents expose no write controls")
 eq(#reads, count, "macro documents never inspected for editing"); eq(#saves, 4, "macro documents never written")
 read_only = "文档受保护"; w = pane(1, DOC); env.drain()
-assert(w.find("dock", function(n) return n.p and n.p.text == "只读 · 文档受保护" end)); w.action("word-edit", select(2, w.node("main", "wp10")))
+assert(w.find("dock", function(n) return n.p and n.p.text == "只读" end)); w.action("word-edit", select(2, w.node("main", "wp10")))
 eq(#reads, count, "protected docx stays read-only even if it has keyed paragraphs")
 print("Word paragraph editing and concurrent workbook editing ok")
