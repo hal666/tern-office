@@ -38,7 +38,9 @@ export type State = {
 	focus_id: string?,
 	saving: boolean,
 	loading: boolean,
-	importing: boolean?,
+	launching: boolean?,
+	installFor: string?,
+	launchMessage: string?,
 	review: editor.Review?,
 }
 
@@ -121,16 +123,32 @@ end
 function M.revision(state: State): string?
 	local meta = state.meta
 	if not meta or (meta.kind ~= "xlsx" and meta.kind ~= "docx") or meta.readonlyReason then return nil end
-	return if string.lower(string.sub(state.path, -5)) == "." .. meta.kind then meta.revision else nil
+	local ext = string.lower(string.match(state.path, "%.([%w]+)$") or "")
+	return if ext == meta.kind or (ext == "doc" and meta.kind == "docx") or (ext == "xls" and meta.kind == "xlsx") then meta.revision else nil
 end
 
 function M.conflict(state: State): boolean
 	return state.journal.count > 0 and state.journal.revision ~= M.revision(state)
 end
 
-function M.canImport(state: State): boolean
-	local ext = string.lower(string.match(state.path, "%.([^./\\]+)$") or "")
-	return ext == "docx" or ext == "xlsx"
+function M.canOpenEditor(state: State): boolean
+	local ext = string.lower(string.match(state.path, "%.([%w]+)$") or "")
+	return ext == "doc" or ext == "docx" or ext == "xls" or ext == "xlsx"
+end
+
+local function advanced_bar(state: State): Node
+	local items: { Node } = {}
+	if state.installFor and not state.launching then
+		table.insert(items, btn("安装并打开", "advanced-install", "首次安装需联网，之后从本机启动"))
+		table.insert(items, btn("取消", "advanced-cancel", "继续使用原生预览"))
+	else
+		local busy = state.launching or state.saving or state.loading or state.draft ~= nil or state.destination ~= nil or state.journal.count > 0
+		local tip = if state.journal.count > 0 or state.draft then "请先保存当前修改" else "直接打开当前文件，不创建工作区"
+		table.insert(items, btn("在 Tern 中编辑", "advanced-tern", "本机高级编辑器 · " .. tip, busy))
+		table.insert(items, btn("在默认浏览器中编辑", "advanced-browser", "使用 Windows 默认浏览器 · " .. tip, busy))
+	end
+	if state.launchMessage then table.insert(items, muted(state.launchMessage)) end
+	return ui.el("div", { key = "advanced", class = "op-edit-tools op-advanced" }, items)
 end
 
 local function edit_bar(state: State): Node
@@ -181,12 +199,8 @@ local function edit_bar(state: State): Node
 			table.insert(items, btn("编辑", "begin-edit", if is_word then "编辑所选段落（F2 或双击）" else "编辑所选单元格（F2 或双击）；直接键入可替换", not selected or busy))
 			table.insert(items, btn("撤销", "undo", "撤销上次更改（Ctrl+Z）", #j.undo == 0 or busy))
 			table.insert(items, btn("重做", "redo", "重做更改（Ctrl+Y）", #j.redo == 0 or busy))
-			table.insert(items, btn("保存", "save-file", "将更改写入当前文件（Ctrl+S）", j.count == 0 or busy))
+			table.insert(items, btn(if (state.meta :: model.Meta).saveAsOnly then "保存为副本…" else "保存", "save-file", if (state.meta :: model.Meta).saveAsOnly then "写入新的现代格式文件，不覆盖旧格式原件" else "将更改写入当前文件（Ctrl+S）", j.count == 0 or busy))
 			table.insert(items, btn("另存为…", "save-as", "写入新 " .. ext .. " 文件（F12 或 Ctrl+Shift+S）", busy))
-		end
-		if M.canImport(state) then
-			table.insert(items, btn(if state.importing then "正在导入…" else "导入为 Univer 草稿", "univer-import",
-				"从已保存的原件创建同目录 .univer 草稿；不替换已有文件", state.importing or state.saving or state.loading or j.count > 0))
 		end
 	end
 	return ui.el("div", { key = "edit", class = "op-edit-tools" }, items)
@@ -276,7 +290,9 @@ local function dock(state: State, meta: model.Meta): Node
 	table.insert(children, btn("+", "zoom=1", "放大（+）"))
 	table.insert(children, btn("↻", "reload", "重新加载（r）"))
 
-	return ui.col({ ui.row(children), edit_bar(state) })
+	local rows = { ui.row(children), edit_bar(state) }
+	if M.canOpenEditor(state) then table.insert(rows, advanced_bar(state)) end
+	return ui.col(rows)
 end
 
 local function review_layer(state: State, review: editor.Review): Node
@@ -319,6 +335,8 @@ function M.render(state: State): { [string]: Node }
 		if state.journal.count > 0 then
 			result.dock = ui.col({ btn("修改 " .. state.journal.count .. " 项 / 审阅", "review", "查看保留的修改") })
 			if state.review then result.layer = review_layer(state, state.review) end
+		elseif M.canOpenEditor(state) then
+			result.dock = ui.col({ advanced_bar(state) })
 		end
 		return result
 	elseif state.phase ~= "ready" or state.meta == nil or state.node == nil then

@@ -11,6 +11,8 @@ path = "src/main.rs"
 
 [dependencies]
 calamine = { version = "0.39", default-features = false }
+cfb = "0.16"
+encoding_rs = "0.8"
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 roxmltree = "0.20"
 quick-xml = "0.37"

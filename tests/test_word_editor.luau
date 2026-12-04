@@ -147,13 +147,10 @@ eq(w.snapshot().journal, nil, "confirmed discard clears stale journal")
 w.click("main", "wp901", "dblclick"); env.drain(); w.key("escape"); w.click("main", "wp901", "dblclick"); env.drain()
 w.event({ ev = "edit", id = field_id, from = 0, to = 2, len = 2, text = "晚到", cursor = 2 }); eq(w.field().p.text, "覆盖", "late editor event ignored after reopen")
 w.key("escape"); local count = #reads
-for _, path in { [[C:\文.docm]], [[C:\表.xls]] } do
-	local b = pane(1, path); env.drain()
-	local _, hit = b.node("main", if path:match("docm$") then "wp10" else "1:1")
-	b.action(if path:match("docm$") then "word-edit" else "edit-cell", hit); b.key("f2"); b.key("f12"); b.key("s", nil, true)
-	eq(b.field(), nil, "legacy/macro files have no write controls")
-end
-eq(#reads, count, "legacy formats never inspected for editing"); eq(#saves, 4, "legacy formats never written")
+local macro = pane(1, [[C:\文.docm]]); env.drain()
+macro.action("word-edit", select(2, macro.node("main", "wp10"))); macro.key("f2"); macro.key("f12"); macro.key("s", nil, true)
+eq(macro.field(), nil, "macro documents expose no write controls")
+eq(#reads, count, "macro documents never inspected for editing"); eq(#saves, 4, "macro documents never written")
 read_only = "文档受保护"; w = pane(1, DOC); env.drain()
 assert(w.find("dock", function(n) return n.p and n.p.text == "只读 · 文档受保护" end)); w.action("word-edit", select(2, w.node("main", "wp10")))
 eq(#reads, count, "protected docx stays read-only even if it has keyed paragraphs")

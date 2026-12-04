@@ -7,6 +7,7 @@ local KIND = "tern-office.doc"
 
 -- Lower-cased extensions the renderer reads.
 local EXTENSIONS = {
+	doc = true,
 	docx = true,
 	docm = true,
 	dotx = true,

@@ -1,5 +1,5 @@
 --!strict
--- Native Word/Excel block. Univer workspaces use a separate block and runtime.
+-- Native Word/Excel block; the full editor is started only by an explicit button.
 --
 -- The bundled Windows x64 renderer (run through tern.process.run) turns the file into part files of
 -- view nodes in <data>/cache; the block shows one part at a time and sends the part's pictures
@@ -10,7 +10,7 @@ local editor = require("./lib/editor")
 local grid = require("./lib/grid")
 local model = require("./lib/model")
 local native = require("./lib/native")
-local office = require("./lib/office-runtime")
+local advanced = require("./lib/advanced")
 local view = require("./lib/view")
 local word = require("./lib/word")
 
@@ -346,6 +346,10 @@ local function begin_edit(state: State, cx: BlockCx, seed: string?, clear: boole
 	return true
 end
 
+local function copy_name(state: State): string
+	return (string.gsub(state.path, "%.[^%.\\/]+$", "")) .. " - 副本." .. (state.meta :: model.Meta).kind
+end
+
 local function save_file(state: State, cx: BlockCx, destination: string?): boolean
 	local rev = view.revision(state)
 	if not editable(state) or not rev or not finish(state, cx) then return false end
@@ -357,6 +361,9 @@ local function save_file(state: State, cx: BlockCx, destination: string?): boole
 		end
 	elseif state.journal.count == 0 then
 		cx:toast("info", "没有需要保存的更改。")
+		return true
+	elseif (state.meta :: model.Meta).saveAsOnly then
+		state.destination = new_field(state, copy_name(state))
 		return true
 	end
 	local gen = state.gen
@@ -387,7 +394,7 @@ end
 
 local function save_as(state: State, cx: BlockCx): boolean
 	if not editable(state) or not finish(state, cx) then return false end
-	state.destination = new_field(state, string.sub(state.path, 1, -6) .. " - 副本." .. (state.meta :: model.Meta).kind)
+	state.destination = new_field(state, copy_name(state))
 	return true
 end
 
@@ -619,23 +626,7 @@ local doc: BlockDef<State> = {
 			return
 		end
 		local act, value = ev.act, ev.value
-		if act == "univer-import" then
-			local source = office.path(state.path)
-			if not source or not view.canImport(state) or state.draft or state.loading or state.importing or state.journal.count > 0 then return end
-			state.importing = true
-			local window = ev.window
-			office.run({ op = "quick-import", workspace = office.folder(source), file = source }, function(result, err)
-				if not running(state, cx.pane) then return end
-				state.importing = false
-				if result and type(result.file) == "string" and string.lower(result.file) == string.lower(source .. ".univer") then
-					cx:open(result.file, if window then { window = window } else nil)
-				else
-					cx:toast("error", "未导入 Univer 草稿", err or "请检查工作区路径和引擎安装。")
-				end
-				cx:render()
-			end)
-			return
-		end
+		if advanced.action(state, act, cx, ev.window, running) then return end
 		if act == "undo" or act == "redo" then
 			if finish(state, cx) then history(state, act == "redo") end
 			return
@@ -714,4 +705,3 @@ local doc: BlockDef<State> = {
 
 handle_key = doc.key :: (State, Key, BlockCx) -> boolean
 tern.block.define("doc", doc)
-require("./lib/office-block").install()

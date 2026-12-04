@@ -9,8 +9,10 @@ on:
       - tests/check_output.py
       - tests/check_edit.py
       - tests/check_word_edit.py
+      - tests/check_legacy.py
       - tests/fixtures/sample.docx
       - tests/fixtures/sample.xlsx
+      - tests/fixtures/legacy-wps.doc
       - tests/fixtures/sample.xls
       - tests/fixtures/make_xls.py
       - office.css
@@ -35,6 +37,8 @@ jobs:
         run: python tests/check_edit.py
       - name: Check Word paragraph editing and package preservation
         run: python tests/check_word_edit.py
+      - name: Check legacy Word and Excel editing, conversion and source preservation
+        run: python tests/check_legacy.py
       - name: Build the bundled executable from locked sources
         run: .\scripts\build.ps1
       - name: Smoke-test the rebuilt Word and Excel renderer
@@ -43,3 +47,5 @@ jobs:
         run: python tests/check_edit.py
       - name: Check the rebuilt Word writer
         run: python tests/check_word_edit.py
+      - name: Check rebuilt legacy readers and writers
+        run: python tests/check_legacy.py

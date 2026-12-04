@@ -105,6 +105,16 @@
 	padding: 3px 0;
 }
 
+[data-surface='plugin.tern-office.doc'] .op-advanced .op-btn {
+	padding: 3px 10px;
+	background: var(--l1);
+	color: var(--t1);
+}
+
+[data-surface='plugin.tern-office.doc'] .op-advanced .op-btn:first-child {
+	color: var(--accent);
+}
+
 [data-surface='plugin.tern-office.doc'] .op-edit-tools .sf-input,
 [data-surface='plugin.tern-office.doc'] .op-edit-tools .sf-editor {
 	flex: 1 1 14em;

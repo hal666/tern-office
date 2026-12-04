@@ -1,8 +1,8 @@
 schema = 1
 id = "tern-office"
 name = "Tern Office"
-version = "0.7.0"
-description = "在 Windows x64 版 Tern 中打开 Univer 工作区，或直接查看和轻编辑本地 Word、Excel 文件。"
+version = "0.8.0"
+description = "原生预览与轻编辑 Word、Excel；在 Tern 或默认浏览器中直接打开当前文档进行高级编辑。"
 icon = "file"
 host = "host.luau"
 window = "window.luau"
@@ -11,11 +11,5 @@ styles = ["office.css", "chrome.css"]
 [[blocks]]
 id = "doc"
 title = "Office 预览"
-files = ["*.docx", "*.docm", "*.dotx", "*.dotm", "*.xls", "*.xlsx", "*.xlsm", "*.xltx", "*.xltm"]
+files = ["*.doc", "*.docx", "*.docm", "*.dotx", "*.dotm", "*.xls", "*.xlsx", "*.xlsm", "*.xltx", "*.xltm"]
 palette = false
-
-[[blocks]]
-id = "workspace"
-title = "Univer 工作区"
-icon = "folder"
-files = ["*.univer"]

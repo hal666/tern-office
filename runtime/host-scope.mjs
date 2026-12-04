@@ -10,10 +10,6 @@ export function demand(condition, message, code = 'INVALID_REQUEST') {
 export function object(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
-export function safeId(value) {
-  // IDs are interpolated as individual URL segments in several upstream adapters.
-  return typeof value === 'string' && /^[A-Za-z0-9_~-][A-Za-z0-9_.~-]{0,255}$/.test(value);
-}
 export function localPath(value) {
   demand(typeof value === 'string' && value.trim() && !/[\x00-\x1f]/.test(value), 'Expected a local filesystem path.');
   if (process.platform !== 'win32') return;

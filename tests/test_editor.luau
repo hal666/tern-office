@@ -45,7 +45,7 @@ local function book(path)
 		local out
 		if argv[2] == "render" then
 			table.insert(b.renders, argv[3]); make_part(tab1, "p1", 1, 5); make_part(tab1, "p2", 6, 7); make_part(tab2, "p3", 1, 2)
-			out = { ok = true, dir = dir, meta = { kind = "xlsx", revision = b.revision, readonlyReason = b.reason, sheets = {
+			out = { ok = true, dir = dir, meta = { kind = "xlsx", revision = b.revision, readonlyReason = b.reason, saveAsOnly = b.saveAsOnly, sheets = {
 				{ name = tab1, parts = { { file = "p1", label = "1–5" }, { file = "p2", label = "6–7" } } },
 				{ name = tab2, parts = { { file = "p3", label = "1–2" } } },
 			} } }
@@ -217,6 +217,18 @@ do
 	b.action("review"); b.key("s", nil, false, false, true); b.drain()
 	eq(b.writes, 1, "desktop save from review")
 	b.key("s", nil, false, true, true); assert(b.input(), "desktop Save As")
+end
+
+-- A legacy reader may allow same-format patching or require a modern, exclusive copy.
+do
+	local b = book([[C:\测试\旧清单.XLS]])
+	b.type_cell(1, 1, "保留格式"); b.key("s",nil,true); b.drain()
+	eq(#b.save, 1, "eligible legacy cell is saved through the native writer")
+	b.saveAsOnly = true; b.open(); b.type_cell(1, 2, "另存")
+	b.key("s",nil,true); b.drain()
+	eq(#b.save, 1, "copy-only source was not overwritten"); eq(b.input().p.text, [[C:\测试\旧清单 - 副本.xlsx]], "modern copy keeps the full legacy stem")
+	b.key("enter"); b.drain()
+	eq(b.save[2].destination, [[C:\测试\旧清单 - 副本.xlsx]], "writes only after confirming the new filename")
 end
 
 print("workbook editing flows ok")

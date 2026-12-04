@@ -404,6 +404,8 @@ name = "office-preview"
 version = "0.6.0"
 dependencies = [
  "calamine",
+ "cfb",
+ "encoding_rs",
  "image",
  "quick-xml 0.37.5",
  "roxmltree",

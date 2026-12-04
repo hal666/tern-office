@@ -1,10 +1,7 @@
 --!strict
--- The host CLI is the filesystem authority (including real paths, SQLite and exclusive outputs).
--- These checks give early feedback and never derive the operation's root from an output path.
+-- Native bridge to the on-demand, local advanced document editor.
 local M = {}
-local t = require("./office-text")
 
-M.kind = "tern-office.workspace"
 M.viewerScheme = "tern-tern-office:viewer/"
 
 local function ordinary(path: string): string
@@ -15,44 +12,26 @@ local function ordinary(path: string): string
 	return path
 end
 
-function M.basename(path: string): string
-	return string.match(path, "[^\\/]+$") or path
-end
-
 function M.folder(file: string): string
 	local dir = string.match(file, "^(.*)\\[^\\]+$") :: string
 	return if #dir == 2 then dir .. "\\" else dir
 end
 
 function M.ext(path: string): string
-	return string.lower(string.match(M.basename(path), "^.+%.([%w]+)$") or "")
+	return string.lower(string.match(path, "%.([%w]+)$") or "")
 end
 
--- Without a scope, only explicit local drive paths are accepted. The extended drive prefix is
--- how Tern passes canonical Windows paths. No UNC, device namespace, ADS or path traversal.
-function M.path(input: any, root: string?): (string?, string?)
-	if type(input) ~= "string" or input == "" then return nil, t("Enter a local file path.", "请输入本机文件路径。") end
+-- Tern may supply an extended drive prefix. Do not pass a UNC/device path or stream to a local editor.
+function M.path(input: any): string?
+	if type(input) ~= "string" then return nil end
 	local path = ordinary(input)
-	if not string.match(path, "^%a:\\") then
-		if not root or string.match(path, "^[\\]") or string.find(path, ":", 1, true) then
-			return nil, t("Use an absolute local Windows path, for example C:\\Work\\Plan.univer.", "请输入本机 Windows 绝对路径，例如 C:\\工作\\计划.univer。")
-		end
-		path = root .. (if string.sub(root, -1) == "\\" then "" else "\\") .. path
-	end
+	if not string.match(path, "^%a:\\") then return nil end
 	local rest = string.sub(path, 4)
-	if rest == "" or string.sub(path, -1) == "\\" or string.find(rest, "[<>:\"|?*%c]") or string.find(rest, "\\\\", 1, true) or string.sub(rest, 1, 1) == "\\" then
-		return nil, t("Enter a regular file path, not a directory, device or stream.", "请输入普通文件路径，而非目录、设备或数据流。")
-	end
+	if rest == "" or string.sub(path, -1) == "\\" or string.find(rest, "[<>:\"|?*%c]") or string.find(rest, "\\\\", 1, true) or string.sub(rest, 1, 1) == "\\" then return nil end
 	for part in string.gmatch(rest, "[^\\]+") do
-		if string.find(part, "[%. ]$") then return nil, t("A path component cannot end with a dot or space.", "路径中的名称不能以点或空格结尾。") end
+		if string.find(part, "[%. ]$") then return nil end
 	end
-	if root then
-		local prefix = string.lower(root) .. (if string.sub(root, -1) == "\\" then "" else "\\")
-		if string.sub(string.lower(path), 1, #prefix) ~= prefix then
-			return nil, t("Choose a file inside the open workspace folder: ", "请选择当前工作区目录内的文件：") .. root
-		end
-	end
-	return path, nil
+	return path
 end
 
 -- Never forward an arbitrary provider URL to a browser or accept credentials in its authority.
@@ -64,31 +43,23 @@ function M.viewerUrl(url: any): boolean
 end
 
 function M.setupArgs(python: string): {string}
-	return { python, "-B", "-u", ordinary(tern.plugin.dir .. "\\scripts\\univer\\build.py"), "--out", ordinary(tern.plugin.data .. "\\engine") }
+	return { python, "-B", "-u", ordinary(tern.plugin.dir .. "\\scripts\\univer\\editor_setup.py"), "--out", ordinary(tern.plugin.data .. "\\engine") }
 end
 
-function M.setupCommand(): string
-	local function quote(path: string): string
-		return "'" .. string.gsub(ordinary(path), "'", "''") .. "'"
-	end
-	local args = M.setupArgs("python")
-	return "python -B -u " .. quote(args[4]) .. " --out " .. quote(args[6])
-end
-
-function M.run(request: { [string]: any }, cb: (any?, string?) -> ())
-	if tern.runtime.os ~= "windows" then cb(nil, t("This workspace requires Windows and Node.js 22.19 or newer.", "工作区需要 Windows 和 Node.js 22.19 或更高版本。")); return end
+function M.run(request: { [string]: any }, cb: (any?, string?, string?) -> ())
+	if tern.runtime.os ~= "windows" then cb(nil, "高级编辑器仅支持 Windows。", nil); return end
 	request.dataDir = ordinary(tern.plugin.data)
 	local ok = pcall(tern.process.run, { "node", "runtime/cli.mjs" }, {
 		stdin = tern.json.encode(request), timeout_ms = 120000,
 	}, function(r: ProcessResult)
-		if r.timed_out then cb(nil, t("Office timed out. Refresh the overview before retrying a write.", "操作超时。请先刷新工作区再重试写入。")); return end
+		if r.timed_out then cb(nil, "打开文档超时，原文件未被修改。", nil); return end
 		local parsed, value = pcall(tern.json.decode, r.stdout)
 		if not parsed or type(value) ~= "table" then
-			cb(nil, t("The Office runtime did not return a response. Check the plugin installation and Node.js 22.19+ on Tern’s PATH.", "Office 运行时没有返回结果。请检查插件安装，并确认 Tern 的 PATH 中存在 Node.js 22.19+。"))
-		elseif r.status == 0 and value.ok == true then cb(value, nil)
-		else cb(nil, if type(value.error) == "string" then value.error else t("The Office runtime rejected this operation.", "Office 运行时拒绝了此操作。")) end
+			cb(nil, "启动编辑器失败。请确认 Tern 可以找到 Node.js 22.19 或更高版本。", nil)
+		elseif r.status == 0 and value.ok == true then cb(value, nil, nil)
+		else cb(nil, if type(value.error) == "string" then value.error else "无法打开文档。", value.code) end
 	end)
-	if not ok then cb(nil, t("Could not start Node.js. Install Node.js 22.19+ on Tern’s PATH and restart Tern.", "无法启动 Node.js。请安装 Node.js 22.19+ 并加入 PATH，然后重启 Tern。")) end
+	if not ok then cb(nil, "无法启动 Node.js。请安装 Node.js 22.19+ 并加入 PATH 后重启 Tern；原生预览仍可使用。", nil) end
 end
 
 return M

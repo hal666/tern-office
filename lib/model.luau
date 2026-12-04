@@ -10,6 +10,7 @@ export type Meta = {
 	kind: string,
 	revision: string?,
 	readonlyReason: string?,
+	saveAsOnly: boolean?,
 	name: string?,
 	title: string?,
 	parts: { Part }?,

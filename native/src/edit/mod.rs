@@ -1,5 +1,7 @@
 //! Light OOXML editing. The native boundary validates the snapshot and every edit
 //! independently of preview JSON. Unchanged ZIP members never pass through an XML serializer.
+pub(crate) mod advanced;
+pub(crate) mod legacy;
 mod package;
 mod sheet;
 mod transaction;
@@ -89,6 +91,7 @@ pub(crate) fn eligible(path: &Path) -> Res<()> {
 }
 
 pub(crate) fn inspect(path: &Path, request: Inspect) -> Res<String> {
+    if legacy::ext(path)==Some("xls") { return legacy::inspect_sheet(path, request); }
     let source = transaction::source(path, "xlsx")?;
     check_revision(path, &request.revision)?;
     let mut book = package::Book::open(&source)?;
@@ -100,6 +103,7 @@ pub(crate) fn inspect(path: &Path, request: Inspect) -> Res<String> {
 }
 
 pub(crate) fn save(path: &Path, request: Save) -> Res<()> {
+    if legacy::ext(path)==Some("xls") { return legacy::save_sheet(path, request); }
     let dest = request.destination.as_deref().map(Path::new);
     if let Some(d) = dest { transaction::name(d,"xlsx")?; }
     if (request.changes.is_empty() && dest.is_none()) || request.changes.len() > 4096 {

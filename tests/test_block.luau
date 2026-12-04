@@ -251,7 +251,7 @@ do
 	local function open(path: string, origin: string?): any
 		return route({ path = path, host = "local", how = "default", origin = origin or "files" }, {})
 	end
-	for _, ext in { "DOCX", "docm", "dotx", "dotm", "xlsx", "xlsm", "xltx", "xltm" } do
+	for _, ext in { "DOC", "DOCX", "docm", "dotx", "dotm", "xls", "xlsx", "xlsm", "xltx", "xltm" } do
 		local path = "C:\\My Documents\\Report." .. ext
 		local d = open(path)
 		eq(d.block, "tern-office.doc", ext .. " routed")

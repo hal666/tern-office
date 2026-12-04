@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-Two file paths, no DeepSeek Harness process: use the native block to edit Word and Excel quickly, or open a `.univer` workspace for the [DSH × Univer Office](https://github.com/dream-num/dsh-univer-office/tree/98966af4524c0dda55e44b45a8efec173a10ee52) workflow. **Installing the plugin does not install a licensed Univer engine.** Tern itself handles PDFs.
+Drop a Word or Excel document into Tern for native preview and light editing. For more editing tools, open the current file directly in the local Univer editor. No DeepSeek Harness, workspace or review step. Tern itself handles PDFs.
 
 ![Excel preview in Tern: merged title, number formats, red negatives, cell selection with crosshair highlight](assets/xlsx.png)
 
@@ -18,12 +18,15 @@ tern plugin install github.com/hal666/tern-office
 
 The package ID is `tern-office`; the GitHub install URL above names the repository. Upgrading from `office-preview` 0.6? Save pending edits and close its panes before disabling the old plugin in Settings → Plugins. `--force` replaces the same ID only. Do not remove a plugin to migrate unsaved drafts.
 
-## Univer workspaces
+## Edit the current document
 
-- A dropped `.docx` or `.xlsx` opens in the native pane. To use Univer, save pending edits and choose **导入为 Univer 草稿**. This creates `original-filename.univer` beside the source; it never overwrites an existing workspace or the Office document. Alternatively open a `.univer` file directly or choose **Open Univer workspace…** in the palette.
-- **The full Univer editor is a local web application inside a Tern browser block, not a native Tern widget.** Use **Install engine…** in the workspace and confirm the network build. It requires Node.js 22.19+, Python 3.12+ and network access, not DSH or a separate pnpm installation. Viewer, Gateway and workers subsequently run locally. The offline v3 overview needs only Node; native Word/Excel previews do not require Node.
-- On Windows the SDK evaluation path was exercised for Word and Excel import/edit/export and reopening in WPS, and creating all five unit kinds. This does not establish parity for every editor feature. The public plugin does not bundle or grant redistribution rights to Pro SDKs or upstream keys. The SDK enforces its own [evaluation limits and watermarks](https://docs.univer.ai/server/license).
-- To connect an agent, add a **stdio** server in **Settings → Agents → MCP servers**: command `node`, first argument the absolute path to `<installed plugin>/runtime/mcp.mjs`, second argument the absolute directory you choose to share. No model-supplied workspace override. The agent can submit a draft for review; the user decides whether to merge or discard. Arbitrary Facade JavaScript is **off** unless the operator explicitly trusts code (`TERN_OFFICE_TRUSTED_CODE=1`); it is not sandboxed.
+- **Quick edits:** double-click a Word paragraph or Excel cell; press `Enter` to confirm and `Ctrl+S` to save. Legacy formats that cannot be safely rewritten prompt for a new modern-format copy.
+- **Legacy files:** edit binary Word 97–2003 `.doc` text and save a new `.docx`; simple HTML-exported `.doc` supports in-place text corrections. Editable BIFF workbooks can keep the `.xls` format when their original records are supported; otherwise save a new `.xlsx` data copy.
+- **Advanced edits:** save pending native edits and click **在 Tern 中编辑** (edit inside Tern) or **在默认浏览器中编辑** (use the system default browser). Both open the selected file in the same local editor. No `.univer` sidecar, draft, approval or merge.
+- **First use:** if prompted, choose **安装并打开** (install and open). Building the optional component requires Python 3.12+ and network access; running it requires Node.js 22.19+. Neither is needed for the native pane. Office exchange is subject to the SDK's own [license and evaluation limits](https://docs.univer.ai/server/license); the plugin does not supply production credentials.
+- **Saving:** only source files that can safely round-trip may be overwritten. For legacy documents or rich packages with unrepresented features, download an edited `.docx` or `.xlsx` copy; it may omit unsupported objects and formatting.
+- The SDK evaluation mode may watermark an exported Office document. If a save would add that watermark, the editor refuses to overwrite the original; downloading a copy remains available.
+- **Upgrading from 0.7:** `.univer` workspaces are no longer opened. Existing files are not modified. If you have edits in an old workspace, export an Office document with [version 0.7](https://github.com/hal666/tern-office/tree/255e9bc) before upgrading.
 
 ## Open a document
 
@@ -33,7 +36,7 @@ Click a file in Tern's Files panel, drop it onto a pane's split target, choose T
 | --- | --- | --- |
 | Word | `.docx`, `.docm`, `.dotx`, `.dotm` | Headings and outline, styled text, numbered lists, tables, images, footnotes, and equations |
 | Excel | `.xlsx`, `.xlsm`, `.xltx`, `.xltm` | Multiple sheets, merged cells, number and date formats, frozen header rows, and images |
-| Excel 97–2003 | `.xls` (binary workbook) | Read worksheet cells without converting the file or running macros |
+| Word / Excel 97–2003 | `.doc`, `.xls` | Read supported legacy text and cell records, including HTML-exported `.doc`; no macros or web scripts execute |
 
 Click a spreadsheet cell to select it, use the arrow keys to move or `Ctrl+C` to copy. Unchanged documents reuse the renderer's disk cache.
 
@@ -51,9 +54,7 @@ Select an ordinary cell and type to replace it, or double-click / press `F2` to 
 
 Edits stay in the pane until you save. Review changes by sheet and address, with before/after values. `Ctrl+S` saves the original; `Ctrl+Shift+S` writes a new `.xlsx` without overwriting another file. A changed source is not overwritten. The plugin neither runs macros nor calculates formulas; reopen in WPS or Excel to recalculate dependent results.
 
-Light editing covers text and numeric values in the existing grid, not row/column insertion. Leading zeros are preserved; new formula input such as `=1+2` is rejected. Formula cells, protected content and constructs that cannot be safely rewritten are read-only. Legacy `.xls` and macro workbooks remain previews.
-
-Native Word/Excel review is separate from Univer worktrees: saving a native `.xlsx` edits that workbook, not a `.univer` document.
+Light editing changes ordinary values in the existing grid, not its row/column structure. Leading zeros are preserved; enter new formulas in the advanced editor. Formula cells and protected features remain read-only in the native pane. Legacy `.xls` editing and in-place save depend on its records, not its extension alone.
 
 ## Keys
 
@@ -71,7 +72,7 @@ With an editable `.xlsx` cell selected, printable keys enter text. Use the pane 
 
 ## Native renderer limitations
 
-Legacy Word `.doc`, encrypted documents, and PowerPoint files are not supported. Legacy Excel preview focuses on cell data rather than the original styling. Renaming an HTML page or CSV to `.xls` does not make it a binary workbook. Charts, SmartArt, EMF/WMF images, and spreadsheet conditional formatting are not rendered.
+Encrypted and PowerPoint files are not supported. Legacy formats prioritize readable text and cell data; conversion does not promise to preserve styles, formulas or objects. Not every format named `.doc` is a supported binary Word document. The native pane does not render charts, SmartArt, EMF/WMF, or spreadsheet conditional formatting.
 
 ## Build the renderer (maintainers only)
 
@@ -89,6 +90,7 @@ The [Windows workflow](.github/workflows/renderers.yml) checks Word, modern Exce
 python tests/check_output.py tests/fixtures/sample.docx tests/fixtures/sample.xlsx tests/fixtures/sample.xls
 python tests/check_edit.py
 python tests/check_word_edit.py
+python tests/check_legacy.py
 ```
 
 To compare builds: `python tests/bench_renderer.py old.exe bin/windows/office-preview.exe`. It checks that the rendered output matches, then reports median native process times with an empty and a populated preview cache. These times do not include Tern drawing the pane.

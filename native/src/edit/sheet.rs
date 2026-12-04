@@ -94,7 +94,7 @@ pub(super) fn valid_text(s:&str) -> Res<()> {
 }
 // General/number cells use only unambiguous decimal/scientific input. Conservative Excel
 // precision and exponent bounds keep account numbers and under/overflow out of binary floats.
-fn ordinary(s:&str) -> bool {
+pub(super) fn ordinary(s:&str) -> bool {
     let unsigned=s.strip_prefix(['+','-']).unwrap_or(s);
     let (mant,exp)=unsigned.split_once(['e','E']).map_or((unsigned,None),|(m,e)|(m,Some(e)));
     if let Some(e)=exp { let digits=e.strip_prefix(['+','-']).unwrap_or(e); if digits.is_empty() || !digits.bytes().all(|b|b.is_ascii_digit()) { return false; } }
@@ -104,7 +104,7 @@ fn ordinary(s:&str) -> bool {
     if significant>15 {return false;}
     s.parse::<f64>().is_ok_and(|n| (n==0.0 && significant==0) || n.is_normal() && n.abs()<=9.99999999999999e307)
 }
-fn text_xml(s:&str,out:&mut String) {
+pub(super) fn text_xml(s:&str,out:&mut String) {
     let mut rest=s;
     while !rest.is_empty() {
         let c=rest.chars().next().unwrap();

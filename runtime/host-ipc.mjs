@@ -28,10 +28,10 @@ export async function address({workspace, dataDir, file}) {
     key = await readFile(keyPath);
   }
   demand(key.length === 32,'Invalid private IPC configuration.');
-  // Never join a differently scoped, differently licensed or differently privileged provider.
+  // Version the editor protocol so older owners cannot receive a new launch.
   const normalize = value => process.platform === 'win32' ? value.toLowerCase() : value;
-  const tag = JSON.stringify([normalize(workspace),normalize(file || ''),normalize(await realpath(dataDir)),process.execPath,
-    process.env.TERN_OFFICE_ENGINE_DIR,process.env.TERN_OFFICE_TRUSTED_CODE,process.env.UNIVER_LICENSE,process.env.UNIVER_LICENSE_KEY]);
+  const tag = JSON.stringify(['direct-v1',normalize(workspace),normalize(file),normalize(await realpath(dataDir)),process.execPath,
+    process.env.TERN_OFFICE_ENGINE_DIR,process.env.UNIVER_LICENSE,process.env.UNIVER_LICENSE_KEY]);
   const name = 'tern-office-' + mac(key,'pipe:' + tag).slice(0,40);
   return {key:mac(key,'auth:' + tag), pipe:process.platform === 'win32' ? '\\\\.\\pipe\\' + name : process.platform === 'linux' ? '\0'+name : path.join(tmpdir(),name)};
 }

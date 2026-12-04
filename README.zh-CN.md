@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-两条打开路径，都不启动 DeepSeek Harness：日常改 Word、Excel 用快速原生窗格；需要多文档和草稿审阅时用 `.univer` 工作区，它移植自 [DSH × Univer Office](https://github.com/dream-num/dsh-univer-office/tree/98966af4524c0dda55e44b45a8efec173a10ee52)。**安装插件不等于已安装或已授权 Univer 引擎。** PDF 仍由 Tern 自带的查看器打开。
+拖入 Word 或 Excel，Tern 先用原生窗格打开，查看和轻编辑不启动网页。需要公式、格式或排版工具时，从当前文档直接打开本机 Univer 编辑器。PDF 仍由 Tern 自带的查看器打开。
 
 ![Excel 预览：合并单元格、数字格式、负数红字、选中格与十字高亮](assets/xlsx.png)
 
@@ -18,12 +18,15 @@ tern plugin install github.com/hal666/tern-office
 
 插件 ID 是 `tern-office`，上面命令使用的是 GitHub 仓库地址。如果从旧 `office-preview` 0.6 升级，先保存草稿、关闭旧窗格，再到「设置 → 插件」停用旧插件，否则两个插件都可能接管 Word 和 Excel。`--force` 只替换同 ID 的插件，不迁移未保存内容。
 
-## Univer 工作区怎么用
+## 在哪里编辑
 
-- 拖入 `.docx` / `.xlsx` 后默认是原生窗格。如果要用完整编辑器，先保存正在改的内容，再点 **导入为 Univer 草稿**。插件在原文件旁创建 `原文件名.univer`，不覆盖已有工作区，也不改写 Office 原件。也可以直接拖入 `.univer`，或从命令面板选择 **打开 Univer 工作区…**。
-- **Univer 编辑器是 Tern 内置浏览器中的本地 WebView，不是 Tern 原生绘制的 WPS 界面。** 初次使用在工作区点 **安装引擎… → 同意下载并构建**。需要 Node.js 22.19+、Python 3.12+ 和联网；无需安装 DSH 或单独安装 pnpm。安装后的 Viewer、Gateway、Worker 均在本机运行。仅打开 `.univer` 概览只需要 Node，直接预览 Word/Excel 连 Node 也不需要。
-- 在 Windows 评估模式中验证了 Word、Excel 的导入、修改、导出和 WPS 回读，以及创建表格、文档、演示、数据库、白板五类内容。未验证每一类的全部编辑功能。公开仓库不包含上游内置密钥，不授予 Pro SDK 再分发权；[官方评估额度和水印](https://docs.univer.ai/server/license)由 SDK 执行。
-- 要让 Tern 里的 Agent 使用工具：进入「设置 → Agents → MCP servers」，添加 **stdio** 服务，命令填 `node`，第一个参数是安装目录下 `runtime\mcp.mjs` 的绝对路径，第二个参数是你允许它处理的文档目录的绝对路径。Agent 可以提交待审草稿，不能代替你合并或丢弃。执行任意 Facade JavaScript 默认关闭；只有明确允许可信代码时才设置 `TERN_OFFICE_TRUSTED_CODE=1`，它不是安全沙箱。
+- **简单修改**：Word 双击段落；Excel 双击单元格。`Enter` 确认、`Ctrl+S` 保存。不能安全回写的旧格式会提示另存为现代格式。
+- **旧文件**：二进制 Word 97–2003 `.doc` 可改正文并另存 `.docx`；简单的 HTML 型 `.doc` 可以保留原格式修改文字。二进制 `.xls` 能安全保留原格式时原样保存，否则导出 `.xlsx` 数据副本。
+- **复杂修改**：先保存原生窗格里未保存的修改，再点底部 **在 Tern 中编辑** 或 **在默认浏览器中编辑**。两个按钮都直接打开当前文档，不创建 `.univer` 文件，不经过工作区、草稿或合并。两者使用同一个本机编辑器，不是两个不同版本。
+- **首次使用高级编辑器**：若提示缺少组件，点 **安装并打开**。仅安装时需要联网和 Python 3.12+；运行高级编辑器需要 Node.js 22.19+。不需要 DSH 或 Office 服务。Word、Excel 的原生预览和轻编辑不需要这些组件。插件不附带生产授权，Office 转换受 [Univer SDK 的授权与评估限制](https://docs.univer.ai/server/license)约束。
+- **原件和副本**：高级编辑器能安全回写时才允许保存原件；旧格式、含嵌入对象或不能保证原样往返的文档，请下载编辑后的 `.docx` / `.xlsx` 副本。高级编辑器并不能完整保留每一种 WPS/Office 特性。
+- 未配置正式授权时，SDK 评估版可能给导出的 Office 文件加水印。此时不会用它替换无水印原件；可选择下载副本。
+- **从 0.7 升级**：新版不再打开 `.univer` 工作区；已有文件不会被删除或转换。如果旧工作区中有待保留的修改，请先用 [0.7 版](https://github.com/hal666/tern-office/tree/255e9bc)导出 Office 文件。
 
 ## 打开文档
 
@@ -33,7 +36,7 @@ tern plugin install github.com/hal666/tern-office
 | --- | --- | --- |
 | Word | `.docx`、`.docm`、`.dotx`、`.dotm` | 标题和目录、富文本、编号列表、表格、图片、脚注和公式 |
 | Excel | `.xlsx`、`.xlsm`、`.xltx`、`.xltm` | 多工作表、合并单元格、数字与日期格式、冻结的标题行和图片 |
-| Excel 97–2003 | `.xls`（二进制工作簿） | 直接查看工作表和单元格；无需转换文件，不运行宏 |
+| Word / Excel 97–2003 | `.doc`、`.xls` | 读取可支持的旧格式正文或单元格；也识别 HTML 导出的 `.doc`。原生处理不运行宏和网页脚本。 |
 
 点击单元格后，可用方向键移动，按 `Ctrl+C` 复制。再次打开未修改的文档时，渲染器会复用磁盘缓存。
 
@@ -51,9 +54,7 @@ tern plugin install github.com/hal666/tern-office
 
 修改先留在窗格中。审阅时可查看工作表、地址和修改前后的值。`Ctrl+S` 保存原文件；`Ctrl+Shift+S` 另存为新的 `.xlsx`，不会覆盖已有的同名文件。原文件在其他程序中被修改后，插件会拒绝过期写入。不会运行宏或重新计算公式；相关公式的结果以 WPS / Excel 重新计算后为准。
 
-本功能只改普通 `.xlsx` 表格范围内的文本和数字，不插入行列；`00123` 保留前导零，输入 `=1+2` 等新公式会被拒绝。公式单元格、受保护内容和不支持安全回写的对象只读。`.xls` 和宏工作簿仍只支持预览。
-
-原生 Word/Excel 的「审阅」不等于 Univer 的草稿分支：在原生窗格保存 `.xlsx` 修改的是那个工作簿，不会自动生成 `.univer` 文件。
+原生轻编辑用于改值，不插入行列。`00123` 保留前导零，输入新公式要用高级编辑器。公式单元格、受保护内容和不能安全回写的对象只读。旧 `.xls` 的编辑和保存能力取决于文件记录；无需改扩展名。
 
 ## 预览快捷键
 
@@ -71,7 +72,7 @@ tern plugin install github.com/hal666/tern-office
 
 ## 原生渲染器的限制
 
-不支持旧版 Word `.doc`、加密文档或 PowerPoint 文件。旧版 Excel 以读取单元格内容为主，不还原原始样式。将 HTML 或 CSV 改名为 `.xls` 并不会变成二进制工作簿。图表、SmartArt、EMF/WMF 图片和电子表格条件格式不会渲染。
+不解密口令保护文件，不处理 PowerPoint。旧格式优先保留可读取的文字和数据；转为现代格式不等于完整还原原来的样式、公式和对象。旧 Word 的支持取决于文件实际格式，不能仅凭 `.doc` 后缀判断。原生窗格不显示图表、SmartArt、EMF/WMF 和电子表格条件格式。
 
 ## 从源码构建渲染器（仅供维护者使用）
 
@@ -89,6 +90,7 @@ tern plugin install github.com/hal666/tern-office
 python tests/check_output.py tests/fixtures/sample.docx tests/fixtures/sample.xlsx tests/fixtures/sample.xls
 python tests/check_edit.py
 python tests/check_word_edit.py
+python tests/check_legacy.py
 ```
 
 对比两个版本：`python tests/bench_renderer.py old.exe bin/windows/office-preview.exe`。脚本先检查渲染内容一致，再分别测量无预览缓存和有预览缓存时的渲染器进程耗时中位数，不含 Tern 绘制窗格的时间。

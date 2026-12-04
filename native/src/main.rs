@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 /// Bumped whenever the output for the same input changes, so stale caches are not reused.
-pub const RENDER_VERSION: u32 = 4;
+pub const RENDER_VERSION: u32 = 6;
 /// v0.5.0 stored this value in every Excel draft's revision. A UI/cache upgrade isn't a file edit.
 const SOURCE_STAMP_SCHEME: u32 = 3;
 /// Cache entries kept; older ones are deleted after each fresh render.
@@ -37,6 +37,17 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = match args.first().map(String::as_str) {
         Some("render") => cmd_render(&args[1..]),
+        Some("modernize") if args.len() == 3 => match edit::legacy::modernize(Path::new(&args[1]), Path::new(&args[2])) {
+            Ok(()) => { println!("{{\"ok\":true}}"); 0 }
+            Err(e) => fail(&e),
+        },
+        Some("replace-office") if args.len() == 4 => match edit::advanced::replace(Path::new(&args[1]), Path::new(&args[2]), &args[3]) {
+            Ok(()) => { println!("{{\"ok\":true}}"); 0 }
+            Err(e) => {
+                let code = if e == edit::advanced::STALE { "SOURCE_CHANGED" } else { "SAVE_FAILED" };
+                println!("{}",json!({"ok":false,"error":e,"code":code})); 1
+            }
+        },
         Some(command @ ("inspect" | "save" | "inspect-word" | "save-word")) if args.len() == 2 => {
             let path = Path::new(&args[1]);
             let reply = match command {
@@ -59,7 +70,7 @@ fn main() {
             0
         }
         _ => {
-            eprintln!("usage: office-preview render <file> --cache <dir> | inspect|save <xlsx> | inspect-word|save-word <docx> | css | version");
+            eprintln!("usage: office-preview render <file> --cache <dir> | inspect|save <xls|xlsx> | inspect-word|save-word <doc|docx> | modernize <doc|xls> <new.docx|xlsx> | replace-office <source> <generated> <sha256> | css | version");
             2
         }
     };
@@ -115,6 +126,20 @@ fn source(path: &Path) -> Result<(String, Option<pkg::Package>), String> {
     if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("xlsx") || e.eq_ignore_ascii_case("docx")) {
         let package = pkg::Package::open(path)?;
         Ok((format!("{:016x}", package.revision_stamp(stamp)?), Some(package)))
+    } else if edit::legacy::ext(path).is_some() {
+        // Legacy containers have no ZIP directory CRC, so include the actual bytes.
+        use std::{hash::{DefaultHasher, Hasher}, io::Read};
+        if md.len() > 128*1024*1024 { return Err("旧版文件超过 128 MiB 安全上限".into()); }
+        let mut f = std::fs::File::open(path).map_err(|e|e.to_string())?;
+        let mut h = DefaultHasher::new();
+        h.write_u64(stamp);
+        let mut buf = [0u8; 64*1024];
+        loop {
+            let n = f.read(&mut buf).map_err(|e|e.to_string())?;
+            if n == 0 { break; }
+            h.write(&buf[..n]);
+        }
+        Ok((format!("{:016x}",h.finish()), None))
     } else {
         Ok((format!("{stamp:016x}"), None))
     }
@@ -127,6 +152,8 @@ pub(crate) fn revision(file: &Path) -> Result<String, String> {
 
 /// Renders `file` into the cache (or finds it there) and returns the entry's directory and meta.
 pub fn render(file: &Path, cache: &Path) -> Result<(PathBuf, Value), String> {
+    // Keep legacy content stable between fingerprinting and building its paragraph/cell map.
+    let legacy = edit::legacy::ext(file).map(|ext|edit::legacy::locked(file,ext).map(|f|(ext,f))).transpose()?;
     let path = std::fs::canonicalize(file).map_err(|e| format!("无法打开 {}: {e}", file.display()))?;
     let (revision, package) = source(&path)?;
     let key = format!("v{RENDER_VERSION}-{revision}");
@@ -146,7 +173,7 @@ pub fn render(file: &Path, cache: &Path) -> Result<(PathBuf, Value), String> {
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(tmp.join("img")).map_err(|e| format!("无法写入缓存: {e}"))?;
 
-    let result = render_into(&path, &tmp, package, &revision);
+    let result = render_into(&path, &tmp, package, &revision, legacy);
     let meta = match result {
         Ok(meta) => meta,
         Err(e) => {
@@ -165,11 +192,11 @@ pub fn render(file: &Path, cache: &Path) -> Result<(PathBuf, Value), String> {
     Ok((dir, meta))
 }
 
-fn render_into(path: &Path, dir: &Path, package: Option<pkg::Package>, revision: &str) -> Result<Value, String> {
+fn render_into(path: &Path, dir: &Path, package: Option<pkg::Package>, revision: &str, legacy: Option<(&str,std::fs::File)>) -> Result<Value, String> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let mut out = out::Out::new(dir.to_path_buf());
-    let mut meta = if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("xls")) {
-        xlsx::render_xls(path, &mut out)?
+    let mut meta = if let Some((ext,file)) = legacy {
+        edit::legacy::render(path, &file, ext, revision, &mut out)?
     } else {
         let mut package = match package { Some(p) => p, None => pkg::Package::open(path)? };
         match package.kind() {

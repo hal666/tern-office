@@ -15,13 +15,13 @@ const BIG: &str = "修改后的文档超过轻编辑的安全上限，请分批�
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Inspect { revision: String, paragraph: usize }
+pub(crate) struct Inspect { pub(super) revision: String, pub(super) paragraph: usize }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Save { revision: String, destination: Option<String>, changes: Vec<Change> }
+pub(crate) struct Save { pub(super) revision: String, pub(super) destination: Option<String>, pub(super) changes: Vec<Change> }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Change { paragraph: usize, text: String }
+pub(super) struct Change { pub(super) paragraph: usize, pub(super) text: String }
 
 fn w(n: Node, name: &str) -> bool { n.has_tag_name((W,name)) }
 fn attr<'a>(n: Node<'a,'_>, key: &str) -> Option<&'a str> { n.attribute((W,key)) }
@@ -208,6 +208,7 @@ pub(crate) fn editable_body(raw: &str) -> Res<(roxmltree::Document<'_>,HashSet<u
     Ok((d,blocked))
 }
 pub(crate) fn inspect(path: &Path, request: Inspect) -> Res<String> {
+    if super::legacy::ext(path)==Some("doc") { return super::legacy::inspect_word(path, request); }
     let source = transaction::source(path,"docx")?;
     check_revision(path,&request.revision)?;
     let (_zip,s) = load(&source)?;
@@ -298,6 +299,7 @@ fn edit(s: &str, p: Node, text: &str, patches: &mut Vec<Patch>) -> Res<()> {
 }
 
 pub(crate) fn save(path: &Path, request: Save) -> Res<()> {
+    if super::legacy::ext(path)==Some("doc") { return super::legacy::save_word(path, request); }
     let dest=request.destination.as_deref().map(Path::new);
     if let Some(d)=dest { transaction::name(d,"docx")?; }
     if request.changes.len()>4096 || request.changes.is_empty() && dest.is_none() { return Err("覆盖保存需要至少一项修改，每次最多可保存 4096 个段落".into()); }

@@ -40,7 +40,7 @@ function M.start(changed: (Job) -> ())
 				finish(result.status == 0, if result.status == 0 then nil else t("Build failed, exit code ", "构建失败，退出码 ") .. tostring(result.status))
 			end,
 		})
-		if not spawned then finish(false, t("Cannot start the Python builder. Use Copy setup command to run it in PowerShell.", "无法启动 Python 构建程序。可复制安装命令，在 PowerShell 中运行。")) end
+		if not spawned then finish(false, t("Cannot start the Python installer. Put Python 3.12+ on PATH, restart Tern and try again.", "无法启动 Python 安装程序。请将 Python 3.12+ 加入 PATH，重启 Tern 后重试。")) end
 	end
 	local identify = "import os,sys; print(os.path.abspath(sys.executable)); sys.exit(0 if hasattr(__import__('tarfile'), 'data_filter') else 1)"
 	local cmds = { {"python", "-I", "-c", identify}, {"py", "-3", "-I", "-c", identify}, {"uv", "python", "find", "--no-python-downloads", "--system", ">=3.12"} }
