@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -94,12 +94,16 @@ test('BIFF source opens through local native conversion and only downloads as an
 
 test('repeated native launches share a document owner without reusing a browser ticket',{skip:!engine},async t=>{
   const {openDocument}=await import('../runtime/direct.mjs'),{address,rpc}=await import('../runtime/host-ipc.mjs');
-  const {file,dir:workspace,dataDir}=await scoped(t,'doc',example('doc')),previous=process.env.TERN_OFFICE_ENGINE_DIR;
+  const {file,dir:workspace,dataDir,base}=await scoped(t,'doc',example('doc')),previous=process.env.TERN_OFFICE_ENGINE_DIR;
   process.env.TERN_OFFICE_ENGINE_DIR=engine;
   let endpoint;
   try {
     const req={workspace,file,dataDir};
-    const [first,second]=await Promise.all([openDocument(req),openDocument(req)]);endpoint=await address({...req,workspace:await realpath(workspace),file:await realpath(file)});
+    const installDir=path.join(base,'installed-plugin'),originalCwd=process.cwd();await mkdir(installDir);
+    let first,second;
+    try{process.chdir(installDir);[first,second]=await Promise.all([openDocument(req),openDocument(req)]);}finally{process.chdir(originalCwd);}
+    endpoint=await address({...req,workspace:await realpath(workspace),file:await realpath(file)});
+    await rename(installDir,installDir+'-previous'); // a plugin update must work while either browser stays open
     assert.match(first.url,/^http:\/\/[a-f0-9]{32}\.localhost:\d+\/launch\/[A-Za-z0-9_-]{43}$/);
     const a=new URL(first.url),b=new URL(second.url);assert.equal(a.origin,b.origin);assert.notEqual(a.pathname,b.pathname);
     const opened=await request(a.origin,a.pathname);const cookie=opened.headers['set-cookie'][0].split(';')[0];

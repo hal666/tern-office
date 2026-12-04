@@ -10,7 +10,9 @@ function outside(root,file){const rel=path.relative(root,file);return rel==='..'
 const unwrap=r=>{if(r?.ok!==true)throw failure(r?.code || 'DIRECT_FAILED',r?.error || '无法启动完整编辑器。');return r;};
 function spawn(scope){
   return new Promise((resolve,reject)=>{
-    const child=fork(fileURLToPath(new URL('./direct-owner.mjs',import.meta.url)),[],{execArgv:[],detached:true,windowsHide:true,stdio:['ignore','ignore','ignore','ipc']});
+    // Tern launches the CLI inside the plugin. A long-lived Windows child must not
+    // inherit that working directory: it would prevent `tern plugin install --force`.
+    const child=fork(fileURLToPath(new URL('./direct-owner.mjs',import.meta.url)),[],{cwd:scope.dataDir,execArgv:[],detached:true,windowsHide:true,stdio:['ignore','ignore','ignore','ipc']});
     const timeout=setTimeout(()=>{child.kill();finish(reject,failure('DIRECT_TIMEOUT','启动本机编辑器超时。'));},30_000);
     let done=false;
     function finish(fn,arg){if(done)return;done=true;clearTimeout(timeout);child.unref();fn(arg);}
