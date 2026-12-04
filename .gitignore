@@ -2,3 +2,10 @@
 __pycache__/
 *.pyc
 target/
+node_modules/
+/engine/
+/.univer-build/
+.env
+.env.*
+licenseKey.txt
+license.txt

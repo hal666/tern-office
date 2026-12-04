@@ -32,7 +32,7 @@ local function run(argv: {string}, payload: any?, cb: (reply: any?, err: string?
 	end
 	local bin = tern.plugin.dir .. "\\bin\\windows\\office-preview.exe"
 	if not tern.fs.exists(bin) then
-		return "缺少插件自带的渲染器 bin/windows/office-preview.exe。请运行 tern plugin install github.com/hal666/tern-office-preview --force 重新安装。"
+		return "缺少插件自带的渲染器 bin/windows/office-preview.exe。请运行 tern plugin install github.com/hal666/tern-office --force 重新安装。"
 	end
 	table.insert(argv, 1, bin)
 	local opts = { timeout_ms = RENDER_TIMEOUT_MS, stdin = if payload ~= nil then tern.json.encode(payload) else nil }

@@ -3,7 +3,7 @@
 
 local native = require("./lib/native")
 
-local KIND = "office-preview.doc"
+local KIND = "tern-office.doc"
 
 -- Lower-cased extensions the renderer reads.
 local EXTENSIONS = {
@@ -34,3 +34,5 @@ tern.route.open(function(req, _cx)
 	end
 	return { block = KIND, args = { req.path } }
 end)
+
+require("./lib/office-window").install()

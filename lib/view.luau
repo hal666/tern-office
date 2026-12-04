@@ -38,6 +38,7 @@ export type State = {
 	focus_id: string?,
 	saving: boolean,
 	loading: boolean,
+	importing: boolean?,
 	review: editor.Review?,
 }
 
@@ -127,6 +128,11 @@ function M.conflict(state: State): boolean
 	return state.journal.count > 0 and state.journal.revision ~= M.revision(state)
 end
 
+function M.canImport(state: State): boolean
+	local ext = string.lower(string.match(state.path, "%.([^./\\]+)$") or "")
+	return ext == "docx" or ext == "xlsx"
+end
+
 local function edit_bar(state: State): Node
 	local items: { Node } = {}
 	local j, draft, dest = state.journal, state.draft, state.destination
@@ -177,6 +183,10 @@ local function edit_bar(state: State): Node
 			table.insert(items, btn("重做", "redo", "重做更改（Ctrl+Y）", #j.redo == 0 or busy))
 			table.insert(items, btn("保存", "save-file", "将更改写入当前文件（Ctrl+S）", j.count == 0 or busy))
 			table.insert(items, btn("另存为…", "save-as", "写入新 " .. ext .. " 文件（F12 或 Ctrl+Shift+S）", busy))
+		end
+		if M.canImport(state) then
+			table.insert(items, btn(if state.importing then "正在导入…" else "导入为 Univer 草稿", "univer-import",
+				"从已保存的原件创建同目录 .univer 草稿；不替换已有文件", state.importing or state.saving or state.loading or j.count > 0))
 		end
 	end
 	return ui.el("div", { key = "edit", class = "op-edit-tools" }, items)

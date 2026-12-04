@@ -121,7 +121,7 @@ do
 	env.process = function(_argv: { string }, _opts: any): any
 		return {
 			status = 0,
-			stdout = [[{"ok":true,"dir":"\\\\?\\C:\\Tern Data\\office-preview\\cache\\k","meta":{"kind":"xlsx","active":0,"sheets":[{"name":"S","state":"visible","rows":10,"cols":3,"parts":[{"file":"s0-0","label":"1–5"},{"file":"s0-1","label":"6–10"}]}]}}]],
+			stdout = [[{"ok":true,"dir":"\\\\?\\C:\\Tern Data\\tern-office\\cache\\k","meta":{"kind":"xlsx","active":0,"sheets":[{"name":"S","state":"visible","rows":10,"cols":3,"parts":[{"file":"s0-0","label":"1–5"},{"file":"s0-1","label":"6–10"}]}]}}]],
 			stderr = "",
 			timed_out = false,
 		}

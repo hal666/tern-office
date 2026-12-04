@@ -169,7 +169,7 @@ end
 
 -- ── runtime ─────────────────────────────────────────────────────────────────
 
-local PLUGIN_DIR = [[\\?\C:\Tern Plugins\office-preview]]
+local PLUGIN_DIR = [[\\?\C:\Tern Plugins\tern-office]]
 
 function F.new(opts: { [string]: any }?)
 	local o = opts or {}
@@ -191,6 +191,8 @@ function F.new(opts: { [string]: any }?)
 		blocks = {} :: { [string]: any },
 		commands = {} :: { [string]: any },
 		routes = {} :: { (any, any) -> any },
+		links = {} :: { (any, any) -> any },
+		exports = {} :: { [string]: any },
 		blobs = {} :: { { bytes: string, mime: string } },
 		status_fn = nil :: any,
 		refreshed = 0,
@@ -350,7 +352,7 @@ function F.new(opts: { [string]: any }?)
 			return env.envvars[name]
 		end,
 		runtime = { os = env.os, jit = false },
-		plugin = { id = "office-preview", name = "Office 预览", dir = PLUGIN_DIR, data = [[\\?\C:\Tern Data\office-preview]] },
+		plugin = { id = "tern-office", name = "Office 预览", dir = PLUGIN_DIR, data = [[\\?\C:\Tern Data\tern-office]] },
 		log = {
 			warn = function(...) end,
 			info = function(...) end,
@@ -377,6 +379,14 @@ function F.new(opts: { [string]: any }?)
 		route = {
 			open = function(fn: any)
 				table.insert(env.routes, fn)
+			end,
+			link = function(fn: any)
+				table.insert(env.links, fn)
+			end,
+		},
+		carly = {
+			export = function(name: string, _spec: any, fn: any)
+				env.exports[name] = fn
 			end,
 		},
 		ui = ui,

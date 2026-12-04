@@ -1,0 +1,11 @@
+Tern Office is an independent Tern integration, maintained by hal666. It is not an official DreamNum, WPS, Microsoft, or Stencil product.
+
+The native Word/Excel renderer, its Tern integration, and the pre-existing tests derive from zerx-lab/tern-office-preview, Copyright (c) 2026 zerx-lab, licensed under the MIT License (LICENSE). Third-party Rust dependencies are listed in bin/THIRD-PARTY-NOTICES.txt. The native binary is not a Univer runtime.
+
+The Univer workflow and build integration are based on dsh-univer-office 0.6.2 by DreamNum Co., Ltd.:
+https://github.com/dream-num/dsh-univer-office/tree/98966af4524c0dda55e44b45a8efec173a10ee52
+Licensed under Apache License 2.0 (licenses/Apache-2.0). The pinned project contains no upstream NOTICE file at its root. Source and attribution remain with their respective authors.
+
+Tern port changes: local .univer container creation/inspection and copy, a Tern workspace block, a per-document loopback Viewer host instead of the DSH webserver, an MCP agent transport instead of DSH tools, and an engine build using operator-controlled license configuration. The tool contracts in runtime/mcp-tools.mjs and skills in runtime/skills/ are based on DreamNum's definitions and authoring guidance; the Tern-specific transport, access rules and review instructions differ. The original schema is attributed with the storage implementation. Apache-derived portions and their adaptations are distributed under Apache-2.0; the existing MIT code remains MIT.
+
+Univer SDK packages, optional native bindings, external resources, and any engine the operator builds or obtains separately are governed by their own licenses. The Apache license for the integration is not a license to redistribute proprietary SDK components or DreamNum's credentials. Do not publish generated Pro bundles or license material without applicable rights. No production keys are provided here.

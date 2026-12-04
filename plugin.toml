@@ -1,8 +1,8 @@
 schema = 1
-id = "office-preview"
-name = "Office 预览"
-version = "0.6.0"
-description = "在 Windows 版 Tern 中预览 Word 和 Excel，轻编辑 .docx 段落和 .xlsx 单元格。"
+id = "tern-office"
+name = "Tern Office"
+version = "0.7.0"
+description = "在 Windows x64 版 Tern 中打开 Univer 工作区，或直接查看和轻编辑本地 Word、Excel 文件。"
 icon = "file"
 host = "host.luau"
 window = "window.luau"
@@ -13,3 +13,9 @@ id = "doc"
 title = "Office 预览"
 files = ["*.docx", "*.docm", "*.dotx", "*.dotm", "*.xls", "*.xlsx", "*.xlsm", "*.xltx", "*.xltm"]
 palette = false
+
+[[blocks]]
+id = "workspace"
+title = "Univer 工作区"
+icon = "folder"
+files = ["*.univer"]

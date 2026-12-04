@@ -8,9 +8,9 @@ local function eq(a: any, b: any, what: string)
 	end
 end
 
-local DIR = [[\\?\C:\Tern Data\office-preview\cache\k]]
+local DIR = [[\\?\C:\Tern Data\tern-office\cache\k]]
 local PATH = "C:\\My Documents\\月度报告.docx"
-local OK = [[{"ok":true,"dir":"\\\\?\\C:\\Tern Data\\office-preview\\cache\\k","meta":{"kind":"docx","parts":[{"file":"part-0","label":"1"}]}}]]
+local OK = [[{"ok":true,"dir":"\\\\?\\C:\\Tern Data\\tern-office\\cache\\k","meta":{"kind":"docx","parts":[{"file":"part-0","label":"1"}]}}]]
 
 local function setup(opts: any?): any
 	local env = fake.new(opts)
@@ -37,7 +37,7 @@ do
 	end
 	local state, cx = open(env)
 	eq(state.phase, "error", "a missing bundled renderer is reported immediately")
-	assert(string.find(state.error, "tern plugin install github.com/hal666/tern-office-preview --force", 1, true), "reinstall instructions")
+	assert(string.find(state.error, "tern plugin install github.com/hal666/tern-office --force", 1, true), "reinstall instructions")
 	eq(#env.calls.process, 0, "missing package never starts the data copy or another process")
 	env.files[bin] = "restored bundled renderer"
 	env.blocks.doc.key(state, { name = "r", text = "r" }, cx)

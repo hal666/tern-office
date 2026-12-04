@@ -1,8 +1,8 @@
-# Office Preview for Tern on Windows x64
+# Tern Office for Windows x64
 
 **English** | [简体中文](README.zh-CN.md)
 
-Open local Word documents and Excel workbooks directly in Tern. Edit `.docx` paragraphs and `.xlsx` cells without installing Office, converting the file, or running a separate service. **PDF files open in Tern's built-in viewer**.
+Two file paths, no DeepSeek Harness process: use the native block to edit Word and Excel quickly, or open a `.univer` workspace for the [DSH × Univer Office](https://github.com/dream-num/dsh-univer-office/tree/98966af4524c0dda55e44b45a8efec173a10ee52) workflow. **Installing the plugin does not install a licensed Univer engine.** Tern itself handles PDFs.
 
 ![Excel preview in Tern: merged title, number formats, red negatives, cell selection with crosshair highlight](assets/xlsx.png)
 
@@ -13,10 +13,17 @@ Open local Word documents and Excel workbooks directly in Tern. Edit `.docx` par
 Run this command in Tern on **Windows x64**:
 
 ```powershell
-tern plugin install github.com/hal666/tern-office-preview
+tern plugin install github.com/hal666/tern-office
 ```
 
-The plugin runs `bin/windows/office-preview.exe` directly from the installed repository. No separate renderer download, Rust toolchain, or build step is needed. To update, repeat the install command with `--force` at the end.
+The package ID is `tern-office`; the GitHub install URL above names the repository. Upgrading from `office-preview` 0.6? Save pending edits and close its panes before disabling the old plugin in Settings → Plugins. `--force` replaces the same ID only. Do not remove a plugin to migrate unsaved drafts.
+
+## Univer workspaces
+
+- A dropped `.docx` or `.xlsx` opens in the native pane. To use Univer, save pending edits and choose **导入为 Univer 草稿**. This creates `original-filename.univer` beside the source; it never overwrites an existing workspace or the Office document. Alternatively open a `.univer` file directly or choose **Open Univer workspace…** in the palette.
+- **The full Univer editor is a local web application inside a Tern browser block, not a native Tern widget.** Use **Install engine…** in the workspace and confirm the network build. It requires Node.js 22.19+, Python 3.12+ and network access, not DSH or a separate pnpm installation. Viewer, Gateway and workers subsequently run locally. The offline v3 overview needs only Node; native Word/Excel previews do not require Node.
+- On Windows the SDK evaluation path was exercised for Word and Excel import/edit/export and reopening in WPS, and creating all five unit kinds. This does not establish parity for every editor feature. The public plugin does not bundle or grant redistribution rights to Pro SDKs or upstream keys. The SDK enforces its own [evaluation limits and watermarks](https://docs.univer.ai/server/license).
+- To connect an agent, add a **stdio** server in **Settings → Agents → MCP servers**: command `node`, first argument the absolute path to `<installed plugin>/runtime/mcp.mjs`, second argument the absolute directory you choose to share. No model-supplied workspace override. The agent can submit a draft for review; the user decides whether to merge or discard. Arbitrary Facade JavaScript is **off** unless the operator explicitly trusts code (`TERN_OFFICE_TRUSTED_CODE=1`); it is not sandboxed.
 
 ## Open a document
 
@@ -46,7 +53,7 @@ Edits stay in the pane until you save. Review changes by sheet and address, with
 
 Light editing covers text and numeric values in the existing grid, not row/column insertion. Leading zeros are preserved; new formula input such as `=1+2` is rejected. Formula cells, protected content and constructs that cannot be safely rewritten are read-only. Legacy `.xls` and macro workbooks remain previews.
 
-The draft review interaction is inspired by [DSH × Univer Office](https://github.com/dream-num/dsh-univer-office). This native Tern implementation does not ship its code, Pro SDKs, license keys or services.
+Native Word/Excel review is separate from Univer worktrees: saving a native `.xlsx` edits that workbook, not a `.univer` document.
 
 ## Keys
 
@@ -62,7 +69,7 @@ With an editable `.xlsx` cell selected, printable keys enter text. Use the pane 
 | `Ctrl+C` | Copy selected cell |
 | `r` | Reload |
 
-## Limitations
+## Native renderer limitations
 
 Legacy Word `.doc`, encrypted documents, and PowerPoint files are not supported. Legacy Excel preview focuses on cell data rather than the original styling. Renaming an HTML page or CSV to `.xls` does not make it a binary workbook. Charts, SmartArt, EMF/WMF images, and spreadsheet conditional formatting are not rendered.
 
@@ -88,4 +95,4 @@ To compare builds: `python tests/bench_renderer.py old.exe bin/windows/office-pr
 
 ## License
 
-MIT. Maintained independently by hal666; derived from `zerx-lab/tern-office-preview`. Copyright (c) 2026 zerx-lab. See the [license](LICENSE) and [third-party notices for the renderer](bin/THIRD-PARTY-NOTICES.txt).
+The native editor is an independently maintained MIT fork of `zerx-lab/tern-office-preview` (Copyright © 2026 zerx-lab). The Univer integration adapts Apache-2.0 sources from DreamNum. See [attribution and license boundaries](NOTICE), the [MIT license](LICENSE), [Apache-2.0](licenses/Apache-2.0), and [native renderer dependencies](bin/THIRD-PARTY-NOTICES.txt).

@@ -1,0 +1,35 @@
+name: Check Windows Univer workspace
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'runtime/**'
+      - 'scripts/univer/**'
+      - 'engine-src/**'
+      - 'tests/*.mjs'
+      - '.github/workflows/workspace.yml'
+  pull_request:
+    paths:
+      - 'runtime/**'
+      - 'scripts/univer/**'
+      - 'engine-src/**'
+      - 'tests/*.mjs'
+      - '.github/workflows/workspace.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - name: Test local containers, scoped host and agent protocol (no SDK keys)
+        shell: pwsh
+        run: |
+          $tests = Get-ChildItem tests -File -Filter '*.test.mjs'
+          node --test @($tests.FullName)

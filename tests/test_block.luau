@@ -57,7 +57,7 @@ local function find(node: any, pred: (any) -> boolean): any
 	return nil
 end
 
-local DIR = [[\\?\C:\Tern Data\office-preview\cache\abc]]
+local DIR = [[\\?\C:\Tern Data\tern-office\cache\abc]]
 
 local function part(class: string, children: string): string
 	return string.format('{"node":{"k":"el","p":{"tag":"div","class":"%s"},"c":[%s]},"images":[]}', class, children)
@@ -69,7 +69,7 @@ local function script(env: any, answer: () -> string)
 	end
 end
 
-local DOCX_META = [[{"ok":true,"dir":"\\\\?\\C:\\Tern Data\\office-preview\\cache\\abc","meta":{"kind":"docx","name":"r.docx","parts":[{"file":"part-0","label":"1"},{"file":"part-1","label":"2"}],"outline":[{"text":"引言","level":1,"part":0},{"text":"结论","level":2,"part":1}],"notes":["含 1 个无法显示的 EMF 图片"]}}]]
+local DOCX_META = [[{"ok":true,"dir":"\\\\?\\C:\\Tern Data\\tern-office\\cache\\abc","meta":{"kind":"docx","name":"r.docx","parts":[{"file":"part-0","label":"1"},{"file":"part-1","label":"2"}],"outline":[{"text":"引言","level":1,"part":0},{"text":"结论","level":2,"part":1}],"notes":["含 1 个无法显示的 EMF 图片"]}}]]
 
 -- ── docx: render, parts, blobs, zoom, outline ──────────────────────────────────────────────
 do
@@ -143,7 +143,7 @@ do
 end
 
 -- ── xlsx: tabs skip very hidden sheets, active sheet, sheet keys, restore ────────────────────
-local XLSX_META = [[{"ok":true,"dir":"\\\\?\\C:\\Tern Data\\office-preview\\cache\\abc","meta":{"kind":"xlsx","active":2,"sheets":[
+local XLSX_META = [[{"ok":true,"dir":"\\\\?\\C:\\Tern Data\\tern-office\\cache\\abc","meta":{"kind":"xlsx","active":2,"sheets":[
  {"name":"数据","state":"visible","rows":500,"cols":3,"parts":[{"file":"s0-0","label":"1–200"},{"file":"s0-1","label":"201–400"},{"file":"s0-2","label":"401–500"}]},
  {"name":"秘密","state":"veryHidden","rows":1,"cols":1,"parts":[{"file":"s1-0","label":"1–1"}]},
  {"name":"备注","state":"hidden","rows":2,"cols":2,"parts":[{"file":"s2-0","label":"1–2"}],"notes":["含条件格式（未显示）"]}]}}]]
@@ -254,13 +254,13 @@ do
 	for _, ext in { "DOCX", "docm", "dotx", "dotm", "xlsx", "xlsm", "xltx", "xltm" } do
 		local path = "C:\\My Documents\\Report." .. ext
 		local d = open(path)
-		eq(d.block, "office-preview.doc", ext .. " routed")
+		eq(d.block, "tern-office.doc", ext .. " routed")
 		eq(d.args[1], path, "path passed unchanged")
 	end
 	for _, origin in { "drop", "system" } do
 		local path = "C:\\报表\\旧版 清单.XLS"
 		local d = open(path, origin)
-		eq(d.block, "office-preview.doc", origin .. " opens the binary workbook in the preview")
+		eq(d.block, "tern-office.doc", origin .. " opens the binary workbook in the preview")
 		eq(d.args[1], path, "Windows path preserved")
 		eq(open("C:\\报表\\~$清单.xls", origin), nil, "ignore Excel lock file")
 	end

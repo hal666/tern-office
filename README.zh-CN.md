@@ -1,8 +1,8 @@
-# Office 预览：适用于 Windows x64 的 Tern 插件
+# Tern Office：适用于 Windows x64 的 Tern 插件
 
 [English](README.md) | **简体中文**
 
-在 Tern 中直接打开本机 Word 和 Excel 文件，改 `.docx` 段落或 `.xlsx` 单元格。不需要安装 Office、转换格式或运行额外服务。**PDF 由 Tern 内置查看器打开**。
+两条打开路径，都不启动 DeepSeek Harness：日常改 Word、Excel 用快速原生窗格；需要多文档和草稿审阅时用 `.univer` 工作区，它移植自 [DSH × Univer Office](https://github.com/dream-num/dsh-univer-office/tree/98966af4524c0dda55e44b45a8efec173a10ee52)。**安装插件不等于已安装或已授权 Univer 引擎。** PDF 仍由 Tern 自带的查看器打开。
 
 ![Excel 预览：合并单元格、数字格式、负数红字、选中格与十字高亮](assets/xlsx.png)
 
@@ -13,10 +13,17 @@
 在 **Windows x64** 上的 Tern 终端中运行：
 
 ```powershell
-tern plugin install github.com/hal666/tern-office-preview
+tern plugin install github.com/hal666/tern-office
 ```
 
-插件直接运行安装目录内的 `bin/windows/office-preview.exe`。无需单独下载渲染器、安装 Rust 或执行编译命令。更新时，在同一条安装命令末尾加上 `--force` 即可。
+插件 ID 是 `tern-office`，上面命令使用的是 GitHub 仓库地址。如果从旧 `office-preview` 0.6 升级，先保存草稿、关闭旧窗格，再到「设置 → 插件」停用旧插件，否则两个插件都可能接管 Word 和 Excel。`--force` 只替换同 ID 的插件，不迁移未保存内容。
+
+## Univer 工作区怎么用
+
+- 拖入 `.docx` / `.xlsx` 后默认是原生窗格。如果要用完整编辑器，先保存正在改的内容，再点 **导入为 Univer 草稿**。插件在原文件旁创建 `原文件名.univer`，不覆盖已有工作区，也不改写 Office 原件。也可以直接拖入 `.univer`，或从命令面板选择 **打开 Univer 工作区…**。
+- **Univer 编辑器是 Tern 内置浏览器中的本地 WebView，不是 Tern 原生绘制的 WPS 界面。** 初次使用在工作区点 **安装引擎… → 同意下载并构建**。需要 Node.js 22.19+、Python 3.12+ 和联网；无需安装 DSH 或单独安装 pnpm。安装后的 Viewer、Gateway、Worker 均在本机运行。仅打开 `.univer` 概览只需要 Node，直接预览 Word/Excel 连 Node 也不需要。
+- 在 Windows 评估模式中验证了 Word、Excel 的导入、修改、导出和 WPS 回读，以及创建表格、文档、演示、数据库、白板五类内容。未验证每一类的全部编辑功能。公开仓库不包含上游内置密钥，不授予 Pro SDK 再分发权；[官方评估额度和水印](https://docs.univer.ai/server/license)由 SDK 执行。
+- 要让 Tern 里的 Agent 使用工具：进入「设置 → Agents → MCP servers」，添加 **stdio** 服务，命令填 `node`，第一个参数是安装目录下 `runtime\mcp.mjs` 的绝对路径，第二个参数是你允许它处理的文档目录的绝对路径。Agent 可以提交待审草稿，不能代替你合并或丢弃。执行任意 Facade JavaScript 默认关闭；只有明确允许可信代码时才设置 `TERN_OFFICE_TRUSTED_CODE=1`，它不是安全沙箱。
 
 ## 打开文档
 
@@ -46,7 +53,7 @@ tern plugin install github.com/hal666/tern-office-preview
 
 本功能只改普通 `.xlsx` 表格范围内的文本和数字，不插入行列；`00123` 保留前导零，输入 `=1+2` 等新公式会被拒绝。公式单元格、受保护内容和不支持安全回写的对象只读。`.xls` 和宏工作簿仍只支持预览。
 
-草稿审阅的交互参考 [DSH × Univer Office](https://github.com/dream-num/dsh-univer-office)；这是 Tern 原生实现，不包含其代码、Pro SDK、许可证密钥或服务。
+原生 Word/Excel 的「审阅」不等于 Univer 的草稿分支：在原生窗格保存 `.xlsx` 修改的是那个工作簿，不会自动生成 `.univer` 文件。
 
 ## 预览快捷键
 
@@ -62,7 +69,7 @@ tern plugin install github.com/hal666/tern-office-preview
 | `Ctrl+C` | 复制选中单元格的文本 |
 | `r` | 重新加载 |
 
-## 限制
+## 原生渲染器的限制
 
 不支持旧版 Word `.doc`、加密文档或 PowerPoint 文件。旧版 Excel 以读取单元格内容为主，不还原原始样式。将 HTML 或 CSV 改名为 `.xls` 并不会变成二进制工作簿。图表、SmartArt、EMF/WMF 图片和电子表格条件格式不会渲染。
 
@@ -88,4 +95,4 @@ python tests/check_word_edit.py
 
 ## 许可与来源
 
-本项目由 hal666 独立维护，派生自 `zerx-lab/tern-office-preview`。原作者版权：Copyright (c) 2026 zerx-lab。详见 [MIT 许可证](LICENSE)和[渲染器第三方许可声明](bin/THIRD-PARTY-NOTICES.txt)。
+原生编辑器由 hal666 维护，派生自 `zerx-lab/tern-office-preview`（Copyright © 2026 zerx-lab，MIT）；Univer 适配部分使用 DreamNum 的 Apache-2.0 源码。详见[借鉴来源与许可边界](NOTICE)、[MIT 许可证](LICENSE)、[Apache-2.0 许可证](licenses/Apache-2.0)及[原生渲染器的第三方许可](bin/THIRD-PARTY-NOTICES.txt)。
