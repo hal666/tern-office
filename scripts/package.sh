@@ -38,7 +38,8 @@ PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 export PATH
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-${TMPDIR:-/tmp}/office-preview-dist-target}"
 manifest="$here/native/Cargo.toml"
-version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$manifest" | head -n 1)
+renderer_version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$manifest" | head -n 1)
+version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$here/plugin.toml" | head -n 1)
 stage="$out/office-preview"
 
 warn() { printf '跳过 %s：%s\n' "$1" "$2" >&2; }
@@ -56,7 +57,7 @@ release() { echo "$CARGO_TARGET_DIR/$1/release/office-preview$2"; }
 rm -rf "$stage"
 mkdir -p "$stage/bin"
 cp "$here/plugin.toml" "$here/host.luau" "$here/window.luau" "$here/office.css" "$here/chrome.css" \
-	"$here/README.md" "$stage/"
+	"$here/README.md" "$here/README.zh-CN.md" "$here/LICENSE" "$stage/"
 cp -R "$here/lib" "$stage/lib"
 if [ "$sources" = 1 ]; then
 	mkdir -p "$stage/native" "$stage/scripts"
@@ -117,7 +118,7 @@ if [ "$built" = 0 ]; then
 	echo "没有构建出任何平台的渲染器" >&2
 	exit 1
 fi
-printf '%s\n' "$version" >"$stage/bin/VERSION"
+printf '%s\n' "$renderer_version" >"$stage/bin/VERSION"
 chmod 755 "$stage"/bin/*/office-preview* 2>/dev/null || true
 
 archive="$out/office-preview-$version"

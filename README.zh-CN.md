@@ -2,6 +2,8 @@
 
 在 Tern 里原生预览 Word（`.docx`）和 Excel（`.xlsx`）文件。插件把样式、表格、合并单元格、数字格式、图片和公式都画成 Tern 原生视图，不调用外部 Office 或浏览器。
 
+本项目由 [hal666](https://github.com/hal666) 独立维护，直接 fork 自 [zerx-lab/tern-office-preview](https://github.com/zerx-lab/tern-office-preview/tree/ac15a44354e47703d55212ede923891a29dffb84)。原生渲染器和预览界面来自上游；本分支减少了文档分块显示和 Excel 单元格索引的开销。原代码和本分支改动均按 [MIT 许可证](LICENSE) 分发，保留原作者版权声明。PDF 沿用 Tern 内置查看，不接管 `.pdf`。
+
 ![Excel 预览：合并单元格、数字格式、负数红字、选中格与十字高亮](assets/xlsx.png)
 
 ![Word 预览：标题、富文本、表格样式、图片、目录](assets/docx.png)
@@ -11,14 +13,15 @@
 
 ## 安装
 
-**普通用户：安装发布包（已带预编译渲染器，不需要 Rust）**
+**macOS / Linux**：已安装 Cargo 时可以直接安装本分支，首次打开时自动编译渲染器：
 
 ```sh
-tar -xzf office-preview-0.2.0.tar.gz          # 或解压 .zip
-tern plugin install ./office-preview           # 也可以放到 git 仓库根目录，再用 tern plugin install <git url> 安装
+tern plugin install github.com/hal666/tern-office-preview
 ```
 
-发布包里的 `bin/` 包含 macOS（arm64 和 x86_64 合并的通用二进制）、Linux x86_64 和 aarch64（musl 静态链接）、Windows x86_64 的渲染器。插件按 `tern.runtime.os` 选择对应的程序；在 Linux 上，CPU 架构通过读取 `/bin/sh` 的 ELF 头判断。如果预编译的程序无法启动（比如解压后丢了可执行权限，或者浏览器下载的压缩包带有 macOS 隔离标记，被 Gatekeeper 拦下），插件会把它复制到插件数据目录、加上可执行权限后再试一次。
+**Windows x64**：本分支仍使用未经修改的上游 0.2.0 渲染器，不需要安装 Rust。克隆本分支，从[上游 v0.2.0 发布包](https://github.com/zerx-lab/tern-office-preview/releases/tag/v0.2.0)中将 `office-preview/bin` 解压至仓库根目录的 `bin`（保留 `bin/VERSION`），然后在仓库根目录运行 `tern plugin install .`。只安装上游压缩包不会得到本分支的优化。
+
+插件 ID 沿用 `office-preview`，已有窗格可以继续使用。确定要替换已安装版本时加 `--force`；如果原先通过 `link` 安装，先解除链接。
 
 **开发：链接源码目录，渲染器从源码编译**
 
@@ -123,7 +126,7 @@ flowchart LR
 
 ### 性能
 
-渲染器使用 release 构建，在 Apple Silicon 上测得：
+以下是上游在 Apple Silicon 上测得的 release 渲染器耗时，不是本分支的测试结果，也不包含 Tern 首屏绘制。要单独测本分支的 Excel 网格索引，可以运行 `luau tests/bench_grid.luau`。
 
 - 5 万行 × 20 列的 xlsx：0.17 秒；10 万行：0.34 秒（每个工作表最多显示 10 万行、256 列，超出部分会给出提示）。
 - 300 页的 docx：0.08 秒，分为 15 个部分。

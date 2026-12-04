@@ -38,7 +38,7 @@ local function find_grid(node: { [string]: any }): { [string]: any }?
 end
 
 local function span(class: string?, prefix: string): number
-	if class == nil then
+	if class == nil or not string.find(class, prefix, 1, true) then
 		return 1
 	end
 	local n = string.match(" " .. class .. " ", " " .. prefix .. "(%d+) ")
@@ -62,24 +62,19 @@ function M.index(root: { [string]: any }): Index?
 		row_head = {},
 		marked = {},
 	}
-	local anchors = {}
-	for _, child in grid.c or {} do
-		local p = child.p or {}
-		local key = p.key
+	local children = grid.c or {}
+	-- Collect the visible axes first: a merged cell can reach a row header later in the part.
+	for _, child in children do
+		local key = child.p and child.p.key
 		if type(key) == "string" then
-			local r, c = string.match(key, "^(%d+):(%d+)$")
-			if r then
-				table.insert(anchors, { node = child, r = tonumber(r) :: number, c = tonumber(c) :: number })
-			else
-				local col = string.match(key, "^h(%d+)$")
-				local row = string.match(key, "^r(%d+)$")
-				if col then
-					local n = tonumber(col) :: number
+			local axis, digits = string.match(key, "^([hr])(%d+)$")
+			if axis then
+				local n = tonumber(digits) :: number
+				if axis == "h" then
 					table.insert(ix.cols, n)
 					ix.col_at[n] = #ix.cols
 					ix.col_head[n] = child
-				elseif row then
-					local n = tonumber(row) :: number
+				else
 					table.insert(ix.rows, n)
 					ix.row_at[n] = #ix.rows
 					ix.row_head[n] = child
@@ -87,17 +82,25 @@ function M.index(root: { [string]: any }): Index?
 			end
 		end
 	end
-	for _, a in anchors do
-		local ri, ci = ix.row_at[a.r], ix.col_at[a.c]
-		if ri and ci then
-			local p = a.node.p or {}
-			local rs, cs = span(p.class, "gr"), span(p.class, "gs")
-			local last_r = ix.rows[math.min(ri + rs - 1, #ix.rows)]
-			local last_c = ix.cols[math.min(ci + cs - 1, #ix.cols)]
-			local cell: Cell = { node = a.node, r = a.r, c = a.c, r2 = last_r, c2 = last_c }
-			table.insert(ix.cells, cell)
-			for i = ri, ix.row_at[last_r] do
-				for j = ci, ix.col_at[last_c] do
+	for _, child in children do
+		local p = child.p
+		local key = p and p.key
+		if type(key) ~= "string" then continue end
+		local row, col = string.match(key, "^(%d+):(%d+)$")
+		if not row then continue end
+		local r, c = tonumber(row) :: number, tonumber(col) :: number
+		local ri, ci = ix.row_at[r], ix.col_at[c]
+		if not ri or not ci then continue end
+		local rs, cs = span(p.class, "gr"), span(p.class, "gs")
+		local end_i = math.min(ri + rs - 1, #ix.rows)
+		local end_j = math.min(ci + cs - 1, #ix.cols)
+		local cell: Cell = { node = child, r = r, c = c, r2 = ix.rows[end_i], c2 = ix.cols[end_j] }
+		table.insert(ix.cells, cell)
+		if rs == 1 and cs == 1 then
+			ix.at[key] = cell
+		else
+			for i = ri, end_i do
+				for j = ci, end_j do
 					ix.at[ix.rows[i] .. ":" .. ix.cols[j]] = cell
 				end
 			end

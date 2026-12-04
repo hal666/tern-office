@@ -46,20 +46,23 @@ local function load_part(state: State, cx: BlockCx)
 		state.phase, state.error = "error", "读取渲染结果失败：" .. tostring(node)
 		return
 	end
-	for _, img in images :: { { file: string, mime: string } } do
-		local full = dir .. "/" .. img.file
-		if state.blobs[full] == nil then
-			local read_ok, bytes = pcall(tern.fs.read, full)
-			if read_ok then
-				state.blobs[full] = cx:blob(bytes, img.mime)
+	local pictures = images :: { { file: string, mime: string } }
+	if #pictures > 0 then
+		local by_file: { [string]: string } = {}
+		for _, img in pictures do
+			local full = dir .. "/" .. img.file
+			local blob = state.blobs[full]
+			if blob == nil then
+				local read_ok, bytes = pcall(tern.fs.read, full)
+				if read_ok then
+					blob = cx:blob(bytes, img.mime)
+					state.blobs[full] = blob
+				end
 			end
+			by_file[img.file] = blob
 		end
+		model.attach(node, by_file)
 	end
-	local by_file: { [string]: string } = {}
-	for _, img in images :: { { file: string, mime: string } } do
-		by_file[img.file] = state.blobs[dir .. "/" .. img.file]
-	end
-	model.attach(node, by_file)
 	local p = node.p or {}
 	node.p = p
 	state.node_class = p.class or "opv"
