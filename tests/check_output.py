@@ -8,12 +8,11 @@ For every part of every rendered file:
   - every image node's `src` is listed in the part's `images` and exists on disk;
   - parts stay below the node budget.
 
-Usage: tests/check_output.py [FILE...]   (default: tests/fixtures/*.docx|*.xlsx)
-       OFFICE_PREVIEW_BIN=path overrides the binary (default: release build in /tmp target).
+Usage: python tests/check_output.py [FILE...]   (default: tests/fixtures/*.docx|*.xlsx)
+Uses bin/windows/office-preview.exe from this repository.
 """
 
 import json
-import os
 import pathlib
 import re
 import subprocess
@@ -22,7 +21,7 @@ import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-TARGET = os.environ.get("CARGO_TARGET_DIR", "/tmp/office-preview-target")
+RENDERER = ROOT / "bin" / "windows" / "office-preview.exe"
 TAGS = set(
     "div span p section header footer nav aside main article figure blockquote ul ol li dl dt dd "
     "h1 h2 h3 h4 pre code kbd strong b em i del mark hr table thead tbody tr th td label button form".split()
@@ -32,21 +31,8 @@ KINDS = {"el", "image", "math", "text", "col", "row"}
 MAX_NODES = 8000
 
 
-def binary() -> str:
-    env_bin = os.environ.get("OFFICE_PREVIEW_BIN")
-    if env_bin:
-        return env_bin
-    subprocess.run(
-        ["cargo", "build", "--release", "--quiet"],
-        cwd=ROOT / "native",
-        env={**os.environ, "CARGO_TARGET_DIR": TARGET},
-        check=True,
-    )
-    return f"{TARGET}/release/office-preview"
-
-
 def defined_classes() -> set[str]:
-    css = (ROOT / "office.css").read_text() + (ROOT / "chrome.css").read_text()
+    css = (ROOT / "office.css").read_text(encoding="utf-8") + (ROOT / "chrome.css").read_text(encoding="utf-8")
     return set(re.findall(r"\.([A-Za-z_][\w-]*)", css))
 
 
@@ -88,9 +74,9 @@ def check_node(node, where: str, classes: set[str], images: set[str], errors: li
         check_node(c, f"{where}.{i}", classes, images, errors, count)
 
 
-def check(path: pathlib.Path, bin_path: str, cache: str, classes: set[str]) -> list[str]:
+def check(path: pathlib.Path, cache: str, classes: set[str]) -> list[str]:
     t0 = time.monotonic()
-    r = subprocess.run([bin_path, "render", str(path), "--cache", cache], capture_output=True, text=True)
+    r = subprocess.run([RENDERER, "render", path, "--cache", cache], capture_output=True, encoding="utf-8")
     took = time.monotonic() - t0
     try:
         out = json.loads(r.stdout)
@@ -98,7 +84,12 @@ def check(path: pathlib.Path, bin_path: str, cache: str, classes: set[str]) -> l
         return [f"{path.name}: no JSON on stdout (status {r.returncode}): {r.stderr[-400:]}"]
     if not out.get("ok"):
         return [f"{path.name}: render failed: {out.get('error')}"]
+    if r.returncode:
+        return [f"{path.name}: renderer exited with status {r.returncode}"]
     meta = out["meta"]
+    ext = path.suffix.lower().lstrip(".")
+    if ext in ("docx", "xlsx") and meta["kind"] != ext:
+        return [f"{path.name}: expected {ext}, got {meta['kind']}"]
     d = pathlib.Path(out["dir"])
     if meta["kind"] == "docx":
         parts = [p["file"] for p in meta["parts"]]
@@ -109,7 +100,7 @@ def check(path: pathlib.Path, bin_path: str, cache: str, classes: set[str]) -> l
         errors.append(f"{path.name}: no parts")
     total = 0
     for f in parts:
-        doc = json.loads((d / f"{f}.json").read_text())
+        doc = json.loads((d / f"{f}.json").read_text(encoding="utf-8"))
         images = {i["file"] for i in doc.get("images", [])}
         for i in images:
             if not (d / i).is_file():
@@ -130,12 +121,14 @@ def main() -> int:
     if not files:
         print("no input files")
         return 1
-    bin_path = binary()
+    if not RENDERER.is_file():
+        print(f"missing renderer: {RENDERER}", file=sys.stderr)
+        return 1
     classes = defined_classes()
     errors: list[str] = []
     with tempfile.TemporaryDirectory() as cache:
         for f in files:
-            errors += check(f, bin_path, cache, classes)
+            errors += check(f, cache, classes)
     for e in errors[:60]:
         print("  " + e)
     if len(errors) > 60:

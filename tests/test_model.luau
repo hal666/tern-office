@@ -45,7 +45,7 @@ eq(node.c[1].p.src, nil, "src dropped")
 eq(node.c[1].p.w, 3, "other props kept")
 eq(node.c[2].c[1].p.blob, "b2", "nested image")
 
-eq(model.basename("/a/b/报告.docx"), "报告.docx", "basename")
+eq(model.basename("C:\\Reports\\报告.docx"), "报告.docx", "Windows basename")
 eq(model.clamp(math.huge, 1, 4), 4, "clamp to last")
 eq(model.clamp(3, 1, 0), 1, "empty range")
 

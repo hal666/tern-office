@@ -1,5 +1,4 @@
--- Which renderer binary runs: the package's prebuilt one per OS / CPU, the data-dir build when it
--- matches, adopting a packaged binary that can't start, and no build where none is possible.
+-- Installation and process failures: only the renderer in this Windows x64 plugin may run.
 
 local fake = require("./fake_tern")
 
@@ -9,129 +8,91 @@ local function eq(a: any, b: any, what: string)
 	end
 end
 
-local CARGO = '[package]\nname = "office-preview"\nversion = "0.2.0"\n'
-local OK = [[{"ok":true,"dir":"/data/cache/k","meta":{"kind":"docx","parts":[{"file":"part-0","label":"1"}]}}]]
-local PART = [[{"node":{"k":"el","p":{"tag":"div","class":"opv opd"}},"images":[]}]]
+local DIR = [[\\?\C:\Tern Data\office-preview\cache\k]]
+local PATH = "C:\\My Documents\\月度报告.docx"
+local OK = [[{"ok":true,"dir":"\\\\?\\C:\\Tern Data\\office-preview\\cache\\k","meta":{"kind":"docx","parts":[{"file":"part-0","label":"1"}]}}]]
 
 local function setup(opts: any?): any
 	local env = fake.new(opts)
 	__fresh(env)
-	env.files["/data/cache/k/part-0.json"] = PART
+	env.files[DIR .. "\\part-0.json"] = [[{"node":{"k":"el","p":{"tag":"div","class":"opv opd"}},"images":[]}]]
+	require("../host")
 	return env
 end
 
-local function ok(): any
-	return { status = 0, stdout = OK, stderr = "", timed_out = false }
+local function open(env: any): (any, any)
+	local cx = env.cx(1)
+	return env.blocks.doc.init(cx, { PATH }, nil), cx
 end
 
--- ── macOS package: the universal binary runs, nothing is built ──────────────────────────────
+-- A previous installation's data copy must neither replace the bundled exe nor mask its loss.
 do
 	local env = setup()
-	env.files["/plugin/native/Cargo.toml"] = CARGO
-	env.files["/plugin/bin/macos/office-preview"] = "MACHO"
-	env.files["/plugin/bin/VERSION"] = "0.2.0\n"
-	local runs = {}
-	env.process = function(argv: { string }, _o: any): any
-		table.insert(runs, argv[1])
-		return ok()
+	local plugin, data = env.tern.plugin.dir, env.tern.plugin.data
+	local bin = plugin .. "\\bin\\windows\\office-preview.exe"
+	env.files[data .. "\\bin\\office-preview.exe"] = "untrusted old copy"
+	env.files[bin] = nil
+	env.process = function()
+		return { status = 0, stdout = OK, stderr = "", timed_out = false }
 	end
-	require("../host")
-	local st = env.blocks.doc.init(env.cx(1), { "/a.docx" }, nil)
+	local state, cx = open(env)
+	eq(state.phase, "error", "a missing bundled renderer is reported immediately")
+	assert(string.find(state.error, "tern plugin install github.com/hal666/tern-office-preview --force", 1, true), "reinstall instructions")
+	eq(#env.calls.process, 0, "missing package never starts the data copy or another process")
+	env.files[bin] = "restored bundled renderer"
+	env.blocks.doc.key(state, { name = "r", text = "r" }, cx)
 	env.drain()
-	eq(st.phase, "ready", "rendered with the packaged binary")
-	eq(#runs, 1, "no build")
-	eq(runs[1], "/plugin/bin/macos/office-preview", "packaged binary used")
+	eq(state.phase, "ready", "repair and retry render the document")
+	eq(#env.calls.process, 1, "one direct launch")
+	local argv = env.calls.process[1].argv
+	eq(argv[1], bin, "only this plugin's exe runs even when a data copy exists")
+	eq(argv[2], "render", "render verb")
+	eq(argv[3], PATH, "spaces and Unicode preserved in a single file argument")
+	eq(argv[4], "--cache", "cache option")
+	eq(argv[5], data .. "\\cache", "cache under plugin data")
+	eq(#env.calls.fetch, 0, "no renderer download")
 end
 
--- ── a package whose binary is older than its sources is ignored ─────────────────────────────
-do
+-- No route on unsupported clients; an explicit or restored block cannot bypass the host guard.
+for _, opts in {
+	{ os = "linux" }, { os = "macos" }, { os = "ios" },
+	{ os = "windows", env = { PROCESSOR_ARCHITECTURE = "ARM64" } },
+	{ os = "windows", env = { PROCESSOR_ARCHITECTURE = "x86" } },
+} do
+	local env = setup(opts)
+	require("../window")
+	for _, route in env.routes do
+		eq(route({ path = PATH, host = "local", how = "default", origin = "files" }, {}), nil, "local open falls through")
+	end
+	local state, cx = open(env)
+	eq(state.phase, "error", "unsupported host gets an error even with the bundled exe present")
+	assert(string.find(state.error, "Windows x64", 1, true), "supported platform explained")
+	env.blocks.doc.key(state, { name = "r", text = "r" }, cx)
+	env.drain()
+	eq(#env.calls.process, 0, "unsupported block and retry start no processes")
+	eq(#env.calls.fetch, 0, "unsupported host makes no requests")
+end
+
+-- Starting can raise synchronously; a started renderer can time out or exit without valid JSON.
+for _, case in {
+	{ launch_error = "Access is denied", message = "Access is denied" },
+	{ result = { status = -1, stdout = OK, stderr = "", timed_out = true }, message = "超时" },
+	{ result = { status = 1, stdout = "not JSON", stderr = "could not read document", timed_out = false }, message = "could not read document" },
+	{ result = { status = 127, stdout = "", stderr = "", timed_out = false }, message = "127" },
+} do
 	local env = setup()
-	env.files["/plugin/native/Cargo.toml"] = CARGO
-	env.files["/plugin/bin/macos/office-preview"] = "MACHO"
-	env.files["/plugin/bin/VERSION"] = "0.1.0\n"
-	local runs = {}
-	env.process = function(argv: { string }, _o: any): any
-		table.insert(runs, argv[#argv])
-		if argv[1] == "/bin/sh" then
-			env.files["/data/bin/office-preview"] = "BUILT"
-			env.files["/data/bin/office-preview.version"] = "0.2.0"
-			return { status = 0, stdout = "", stderr = "", timed_out = false }
+	env.process = function()
+		if case.launch_error then
+			error(case.launch_error)
 		end
-		eq(argv[1], "/data/bin/office-preview", "the fresh build runs")
-		return ok()
+		return case.result
 	end
-	require("../host")
-	local st = env.blocks.doc.init(env.cx(1), { "/a.docx" }, nil)
-	eq(st.phase, "build", "stale package: build from sources")
+	local state = open(env)
 	env.drain()
-	eq(st.phase, "ready", "then render")
-end
-
--- ── Linux: the CPU comes from /bin/sh's ELF header ──────────────────────────────────────────
-do
-	local env = setup({ os = "linux" })
-	env.files["/plugin/bin/linux/office-preview-aarch64"] = "ELF-A64"
-	env.files["/plugin/bin/linux/office-preview-x86_64"] = "ELF-X64"
-	env.files["/plugin/bin/VERSION"] = "0.2.0"
-	-- No native/ shipped: the expected version is bin/VERSION.
-	env.files["/bin/sh"] = "\127ELF" .. string.rep("\0", 14) .. "\183\0" .. string.rep("\0", 40)
-	local used = nil
-	env.process = function(argv: { string }, _o: any): any
-		used = argv[1]
-		return ok()
-	end
-	require("../host")
-	local st = env.blocks.doc.init(env.cx(1), { "/a.xlsx" }, nil)
-	env.drain()
-	eq(used, "/plugin/bin/linux/office-preview-aarch64", "aarch64 picked from e_machine 0xB7")
-	eq(st.phase, "ready", "rendered")
-end
-
--- ── a packaged binary that can't start is copied into the data dir and retried ──────────────
-do
-	local env = setup()
-	env.files["/plugin/bin/macos/office-preview"] = "MACHO"
-	env.files["/plugin/bin/VERSION"] = "0.2.0"
-	local calls = {}
-	env.process = function(argv: { string }, _o: any): any
-		table.insert(calls, table.concat(argv, " "))
-		if argv[1] == "/plugin/bin/macos/office-preview" then
-			return { status = -1, stdout = "", stderr = "", timed_out = false } -- killed by Gatekeeper
-		elseif argv[1] == "chmod" then
-			return { status = 0, stdout = "", stderr = "", timed_out = false }
-		end
-		eq(argv[1], "/data/bin/office-preview", "retried with the adopted copy")
-		return ok()
-	end
-	require("../host")
-	local st = env.blocks.doc.init(env.cx(1), { "/a.docx" }, nil)
-	env.drain()
-	eq(st.phase, "ready", "rendered after adopting")
-	eq(env.files["/data/bin/office-preview"], "MACHO", "binary copied")
-	eq(env.files["/data/bin/office-preview.version"], "0.2.0\n", "version stamped")
-	eq(calls[2], "chmod 755 /data/bin/office-preview", "made executable")
-	-- From now on the adopted copy is preferred.
-	local again = env.blocks.doc.init(env.cx(1), { "/a.docx" }, nil)
-	env.drain()
-	eq(string.sub(calls[#calls], 1, 24), "/data/bin/office-preview", "adopted copy runs first")
-	eq(again.phase, "ready", "second block rendered")
-end
-
--- ── Windows without a packaged binary: explained, no shell build attempted ──────────────────
-do
-	local env = setup({ os = "windows" })
-	env.files["/plugin/native/Cargo.toml"] = CARGO
-	local spawned = 0
-	env.process = function(_argv: { string }, _o: any): any
-		spawned += 1
-		return ok()
-	end
-	require("../host")
-	local st = env.blocks.doc.init(env.cx(1), { "C:\\a.docx" }, nil)
-	env.drain()
-	eq(spawned, 0, "nothing spawned")
-	eq(st.phase, "error", "error shown")
-	assert(string.find(st.error, "预编译", 1, true), "explains the missing prebuilt renderer")
+	eq(state.phase, "error", "render failure reported")
+	assert(string.find(state.error, case.message, 1, true), "diagnostic not swallowed: " .. state.error)
+	eq(#env.calls.process, 1, "failed renderer is not copied and run again")
+	eq(env.files[env.tern.plugin.data .. "\\bin\\office-preview.exe"], nil, "no second executable created")
 end
 
 print("native ok")

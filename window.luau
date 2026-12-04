@@ -1,7 +1,7 @@
 --!strict
--- Window half: opening a Word / Excel file anywhere in Tern (Files pane, palette, a path clicked
--- in a terminal, Finder, `tern open`) shows it in an Office preview block instead of a text
--- block, which can't show these zip packages anyway.
+-- Route supported Word / Excel paths to the Office block on Windows x64.
+
+local native = require("./lib/native")
 
 local KIND = "office-preview.doc"
 
@@ -28,7 +28,7 @@ local function previewable(path: string): boolean
 end
 
 tern.route.open(function(req, _cx)
-	if not previewable(req.path) then
+	if not native.supported or not previewable(req.path) then
 		return nil
 	end
 	return { block = KIND, args = { req.path } }

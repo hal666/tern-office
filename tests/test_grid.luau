@@ -116,15 +116,12 @@ do
 	local function grid_cell(st: any, r: number, c: number): any
 		return require("../lib/grid").cell(st.grid, r, c).node
 	end
-	env.files["/plugin/native/Cargo.toml"] = '[package]\nname = "x"\nversion = "0.1.0"\n'
-	env.files["/data/bin/office-preview"] = "bin"
-	env.files["/data/bin/office-preview.version"] = "0.1.0"
-	env.files["/data/cache/k/s0-0.json"] = part(1, 5)
-	env.files["/data/cache/k/s0-1.json"] = part(6, 5)
+	env.files[env.tern.plugin.data .. "\\cache\\k\\s0-0.json"] = part(1, 5)
+	env.files[env.tern.plugin.data .. "\\cache\\k\\s0-1.json"] = part(6, 5)
 	env.process = function(_argv: { string }, _opts: any): any
 		return {
 			status = 0,
-			stdout = [[{"ok":true,"dir":"/data/cache/k","meta":{"kind":"xlsx","active":0,"sheets":[{"name":"S","state":"visible","rows":10,"cols":3,"parts":[{"file":"s0-0","label":"1–5"},{"file":"s0-1","label":"6–10"}]}]}}]],
+			stdout = [[{"ok":true,"dir":"\\\\?\\C:\\Tern Data\\office-preview\\cache\\k","meta":{"kind":"xlsx","active":0,"sheets":[{"name":"S","state":"visible","rows":10,"cols":3,"parts":[{"file":"s0-0","label":"1–5"},{"file":"s0-1","label":"6–10"}]}]}}]],
 			stderr = "",
 			timed_out = false,
 		}
@@ -132,7 +129,7 @@ do
 	require("../host")
 	local def = env.blocks.doc
 	local cx = env.cx(1)
-	local st = def.init(cx, { "/x.xlsx" }, nil)
+	local st = def.init(cx, { "C:\\x.xlsx" }, nil)
 	env.drain()
 	eq(st.phase, "ready", "rendered")
 	eq(st.cross, false, "crosshair off by default")
@@ -153,7 +150,7 @@ do
 	assert(has(grid_cell(st, 2, 1), "hl"), "crosshair drawn at once")
 
 	-- A new block reads the switch back.
-	local st2 = def.init(env.cx(1), { "/x.xlsx" }, nil)
+	local st2 = def.init(env.cx(1), { "C:\\x.xlsx" }, nil)
 	eq(st2.cross, true, "new blocks start with the remembered switch")
 
 	-- Down past the last row continues in the next part, same column.
@@ -167,8 +164,12 @@ do
 
 	def.key(st, { name = "y", text = "y" }, cx)
 	eq(cx.copied, "a5", "y copies the cell text")
+	cx.copied = nil
+	eq(def.key(st, { name = "c", ctrl = true }, cx), true, "Ctrl+C consumes the copy shortcut")
+	eq(cx.copied, "a5", "Ctrl+C copies the selected cell")
 	eq(def.key(st, { name = "escape" }, cx), true, "escape clears")
 	eq(st.sel, nil, "no selection")
+	eq(def.key(st, { name = "c", ctrl = true }, cx), false, "Ctrl+C falls through without a cell")
 	eq(def.key(st, { name = "escape" }, cx), false, "escape with nothing selected does nothing")
 end
 

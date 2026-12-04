@@ -169,10 +169,12 @@ end
 
 -- ── runtime ─────────────────────────────────────────────────────────────────
 
+local PLUGIN_DIR = [[\\?\C:\Tern Plugins\office-preview]]
+
 function F.new(opts: { [string]: any }?)
 	local o = opts or {}
 	local env = {
-		files = {} :: { [string]: string },
+		files = { [PLUGIN_DIR .. "\\bin\\windows\\office-preview.exe"] = "renderer" } :: { [string]: string },
 		kv = {} :: { [string]: any },
 		queue = {} :: { () -> () },
 		timers = {} :: { { at: number, fn: (any) -> (), cancelled: boolean } },
@@ -193,8 +195,8 @@ function F.new(opts: { [string]: any }?)
 		status_fn = nil :: any,
 		refreshed = 0,
 		toasts = {} :: { any },
-		envvars = o.env or { HOME = "/home/test", USER = "test" },
-		os = o.os or "macos",
+		envvars = o.env or { USERPROFILE = "C:/Users/test", PROCESSOR_ARCHITECTURE = "AMD64" },
+		os = o.os or "windows",
 	}
 
 	local function node(k: string, p: any?, c: any?): any
@@ -348,7 +350,7 @@ function F.new(opts: { [string]: any }?)
 			return env.envvars[name]
 		end,
 		runtime = { os = env.os, jit = false },
-		plugin = { id = "office-preview", name = "Office 预览", dir = "/plugin", data = "/data" },
+		plugin = { id = "office-preview", name = "Office 预览", dir = PLUGIN_DIR, data = [[\\?\C:\Tern Data\office-preview]] },
 		log = {
 			warn = function(...) end,
 			info = function(...) end,

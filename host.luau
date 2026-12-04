@@ -1,11 +1,11 @@
 --!strict
 -- Block `office-preview.doc`: previews the .docx / .xlsx given as its argument.
 --
--- The Rust renderer (native/, run through tern.process.run) turns the file into part files of
+-- The bundled Windows x64 renderer (run through tern.process.run) turns the file into part files of
 -- view nodes in <data>/cache; the block shows one part at a time and sends the part's pictures
 -- as blobs. Keys: ] [ (or n p) parts · } { (or tab) sheets · g G first/last · + - 0 zoom ·
--- o outline · r reload · b rebuild the renderer. Sheets: click / arrows select cells like
--- Office, Esc clears, h toggles the row/column crosshair (remembered in tern.kv), y copies.
+-- o outline · r reload. Sheets: click / arrows select cells like Office, Esc clears, h toggles
+-- the row/column crosshair (remembered in tern.kv), y or Ctrl+C copies.
 
 local grid = require("./lib/grid")
 local model = require("./lib/model")
@@ -50,7 +50,7 @@ local function load_part(state: State, cx: BlockCx)
 	if #pictures > 0 then
 		local by_file: { [string]: string } = {}
 		for _, img in pictures do
-			local full = dir .. "/" .. img.file
+			local full = dir .. "\\" .. string.gsub(img.file, "/", "\\")
 			local blob = state.blobs[full]
 			if blob == nil then
 				local read_ok, bytes = pcall(tern.fs.read, full)
@@ -87,12 +87,16 @@ end
 
 -- Renders the file and shows the current part. While a reload runs, the old part stays up.
 local function render(state: State, cx: BlockCx)
+	if state.path == "" then
+		state.phase, state.error = "error", "没有指定文件：从文件面板选择「Open with Office 预览」，或在终端运行 tern open 文件.docx"
+		return
+	end
 	state.gen += 1
 	local gen = state.gen
-	if state.node == nil then
+	if state.phase ~= "ready" then
 		state.phase = "render"
 	end
-	native.render(state.path, function(res, err)
+	local launch_error = native.render(state.path, function(res, err)
 		if gen ~= state.gen or not running(cx.pane) then
 			return
 		end
@@ -110,38 +114,9 @@ local function render(state: State, cx: BlockCx)
 		end
 		cx:render()
 	end)
-end
-
--- Renders, building (or with `rebuild`, rebuilding) the native renderer first when needed.
-local function start(state: State, cx: BlockCx, rebuild: boolean)
-	local ready = native.status() == "ready"
-	if ready and not rebuild then
-		render(state, cx)
-		return
+	if launch_error then
+		state.phase, state.error = "error", launch_error
 	end
-	if not native.can_build() then
-		if ready then
-			render(state, cx)
-		else
-			state.phase, state.error = "error",
-				"此平台没有可用的预编译渲染器（" .. tern.runtime.os .. "），也无法从源码构建：\n请安装带预编译渲染器的发布包（scripts/package.sh 生成）"
-		end
-		return
-	end
-	state.gen += 1
-	local gen = state.gen
-	state.phase, state.node = "build", nil
-	native.build(function(ok, err)
-		if gen ~= state.gen or not running(cx.pane) then
-			return
-		end
-		if ok then
-			render(state, cx)
-		else
-			state.phase, state.error = "error", "构建渲染器失败：\n" .. (err or "")
-		end
-		cx:render()
-	end)
 end
 
 local function go_part(state: State, cx: BlockCx, n: number): boolean
@@ -267,11 +242,7 @@ local doc: BlockDef<State> = {
 			sel = nil,
 			cross = select(2, pcall(tern.kv.get, CROSS_KEY)) == true,
 		}
-		if path == nil or path == "" then
-			state.phase, state.error = "error", "没有指定文件：从文件面板选择「Open with Office 预览」，或在终端运行 tern open 文件.docx"
-			return state
-		end
-		start(state, cx, false)
+		render(state, cx)
 		return state
 	end,
 
@@ -285,7 +256,7 @@ local doc: BlockDef<State> = {
 
 	key = function(state, key, cx)
 		local name = key.name
-		if key.meta and name == "c" then
+		if key.ctrl and not key.meta and not key.alt and not key.shift and name == "c" then
 			return copy(state, cx)
 		end
 		if key.meta or key.ctrl then
@@ -307,9 +278,7 @@ local doc: BlockDef<State> = {
 			return copy(state, cx)
 		end
 		if ch == "r" then
-			start(state, cx, false)
-		elseif ch == "b" then
-			start(state, cx, true)
+			render(state, cx)
 		elseif ch == "]" or ch == "n" or ch == "right" then
 			return go_part(state, cx, state.part + 1)
 		elseif ch == "[" or ch == "p" or ch == "left" then
@@ -369,7 +338,7 @@ local doc: BlockDef<State> = {
 		elseif act == "outline" then
 			state.outline = not state.outline
 		elseif act == "reload" then
-			start(state, cx, false)
+			render(state, cx)
 		end
 	end,
 

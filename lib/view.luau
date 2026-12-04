@@ -10,7 +10,7 @@ local M = {}
 export type State = {
 	path: string,
 	name: string,
-	phase: string, -- "build" | "render" | "ready" | "error"
+	phase: "render" | "ready" | "error",
 	error: string?,
 	dir: string?,
 	meta: model.Meta?,
@@ -61,7 +61,7 @@ local function failed(state: State): { [string]: Node }
 	end
 	local card = ui.card({ ui.span("无法预览 " .. state.name, "error") }, {
 		ui.lines(lines),
-		muted("r 重试 · b 重新构建渲染器"),
+		muted("r 重试"),
 	})
 	card.p = card.p or {}
 	;(card.p :: any).tone = "error"
@@ -187,9 +187,7 @@ local function dock(state: State, meta: model.Meta): Node
 end
 
 function M.render(state: State): { [string]: Node }
-	if state.phase == "build" then
-		return waiting("正在编译原生渲染器…", "首次使用需要编译 Rust 渲染器（约 1–3 分钟），之后秒开")
-	elseif state.phase == "error" then
+	if state.phase == "error" then
 		return failed(state)
 	elseif state.phase ~= "ready" or state.meta == nil or state.node == nil then
 		return waiting("正在解析 " .. state.name .. "…", state.path)
