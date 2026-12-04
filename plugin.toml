@@ -1,7 +1,7 @@
 schema = 1
 id = "tern-office"
 name = "Tern Office"
-version = "0.8.2"
+version = "0.8.3"
 description = "原生预览与轻编辑 Word、Excel；在 Tern 或默认浏览器中直接打开当前文档进行高级编辑。"
 icon = "file"
 host = "host.luau"

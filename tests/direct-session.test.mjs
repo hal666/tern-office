@@ -27,6 +27,25 @@ function example(kind,rich=false){
 async function scoped(t,kind,bytes,ext=kind==='doc'?'docx':'xlsx'){const base=await mkdtemp(path.join(tmpdir(),'tern-direct-test-'));t.after(()=>rm(base,{recursive:true,force:true,maxRetries:3}));const dir=path.join(base,'files'),dataDir=path.join(base,'private');await mkdir(dir);const file=path.join(dir,'原件.'+ext);await writeFile(file,bytes);const module=path.join(engine,'lib','direct-exchange.mjs'),doc=await documentSession({file:await realpath(file),dataDir},{module});return {base,dir,file,dataDir,doc,sdk:await import(pathToFileURL(module).href)};}
 function request(origin,p,method='GET',headers={},data){const u=new URL(origin);return new Promise((resolve,reject)=>{const req=http.request({hostname:'127.0.0.1',port:u.port,path:p,method,headers:{host:u.host,...headers}},res=>{const parts=[];res.on('data',p=>parts.push(p));res.on('end',()=>resolve({status:res.statusCode,headers:res.headers,body:Buffer.concat(parts)}));});req.on('error',reject);req.end(data);});}
 
+test('mixed Windows separators apply only to empty folder markers, never to Office part names',()=>{
+  const files=[member('word/document.xml','text')];
+  const folders=['word\\theme/','word\\_rels/','xl\\worksheets\\'].map(name=>member(name,''));
+  assert.deepEqual([...unpack(pack([...files,...folders])).keys()],['word/document.xml']);
+  for(const extra of [member('word\\document.xml','text'),member('word\\theme/','not a directory'),member('word\\..\\theme/','')]){
+    assert.throws(()=>unpack(pack([...files,extra])),{code:'INVALID_OFFICE'});
+  }
+});
+
+test('both document kinds import through Exchange with mixed-separator directory markers',{skip:!engine},async t=>{
+  for(const kind of ['doc','sheet']){
+    const dir=kind==='doc'?'word':'xl',source=pack([...unpack(example(kind)).values(),...['theme','_rels'].map(s=>member(dir+'\\'+s+'/',''))]);
+    const {doc,file}=await scoped(t,kind,source),{snapshot}=await doc.snapshot();
+    if(kind==='doc')assert.match(snapshot.body.dataStream,/Before/);
+    else assert.equal(Number(snapshot.sheets[snapshot.sheetOrder[0]].cellData[0][0].v),42);
+    assert.deepEqual(await readFile(file),source);
+  }
+});
+
 test('real Exchange opens an embedded-object Word file as inert editable text; download keeps edits, never original bytes',{skip:!engine},async t=>{
   const source=example('doc',true),{file,dir,doc,sdk}=await scoped(t,'doc',source),safe=prepareOffice(source,'doc',sdk.SaxesParser),zip=unpack(safe.bytes);
   assert.ok(!zip.has('word/embeddings/oleObject1.bin'));assert.doesNotMatch(contents(zip.get('word/_rels/document.xml.rels')).toString(),/template|https:|oleObject/i);
