@@ -1,15 +1,16 @@
 [package]
 name = "office-preview"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 publish = false
-description = "Renders .docx / .xlsx into Tern view trees for the office-preview plugin"
+description = "Previews Word documents and modern or legacy Excel workbooks in Tern"
 
 [[bin]]
 name = "office-preview"
 path = "src/main.rs"
 
 [dependencies]
+calamine = { version = "0.39", default-features = false }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 roxmltree = "0.20"
 quick-xml = "0.37"

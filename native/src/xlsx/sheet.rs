@@ -106,7 +106,7 @@ impl Sheet {
         self.arena.get(off as usize..(off + len) as usize).unwrap_or("")
     }
 
-    fn put(&mut self, s: &str) -> (u32, u32) {
+    pub(super) fn put(&mut self, s: &str) -> (u32, u32) {
         let off = self.arena.len() as u32;
         self.arena.push_str(s);
         (off, s.len() as u32)

@@ -201,7 +201,7 @@ end
 do
 	local env = fake.new()
 	__fresh(env)
-	local answer = [[{"ok":false,"error":"这是旧版二进制格式（.doc / .xls）"}]]
+	local answer = [[{"ok":false,"error":"加密文档不支持预览"}]]
 	script(env, function()
 		return answer
 	end)
@@ -211,7 +211,7 @@ do
 	local st = def.init(cx, { "C:\\docs\\old.doc.docx" }, nil)
 	env.drain()
 	eq(st.phase, "error", "renderer error shown")
-	assert(string.find(text(def.view(st, cx)), "旧版二进制格式", 1, true), "error text")
+	assert(string.find(text(def.view(st, cx)), "加密文档不支持预览", 1, true), "error text")
 	answer = DOCX_META
 	env.files[DIR .. "\\part-0.json"] = part("opv opd", "")
 	def.key(st, { name = "r", text = "r" }, cx)
@@ -248,14 +248,21 @@ do
 	__fresh(env)
 	require("../window")
 	local route = env.routes[1]
-	local function open(path: string): any
-		return route({ path = path, host = "local", how = "default", origin = "files" }, {})
+	local function open(path: string, origin: string?): any
+		return route({ path = path, host = "local", how = "default", origin = origin or "files" }, {})
 	end
 	for _, ext in { "DOCX", "docm", "dotx", "dotm", "xlsx", "xlsm", "xltx", "xltm" } do
 		local path = "C:\\My Documents\\Report." .. ext
 		local d = open(path)
 		eq(d.block, "office-preview.doc", ext .. " routed")
 		eq(d.args[1], path, "path passed unchanged")
+	end
+	for _, origin in { "drop", "system" } do
+		local path = "C:\\报表\\旧版 清单.XLS"
+		local d = open(path, origin)
+		eq(d.block, "office-preview.doc", origin .. " opens the binary workbook in the preview")
+		eq(d.args[1], path, "Windows path preserved")
+		eq(open("C:\\报表\\~$清单.xls", origin), nil, "ignore Excel lock file")
 	end
 	eq(open("C:\\My Documents\\~$Report.docx"), nil, "Office lock file left alone")
 	eq(open("C:\\x\\notes.txt"), nil, "other files left alone")

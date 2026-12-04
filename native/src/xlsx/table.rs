@@ -101,6 +101,11 @@ fn link_key(row: u32, col: u32) -> u64 {
     ((row as u64) << 20) | col as u64
 }
 
+/// Rows that fit the preview at this many visible columns (including leading gaps).
+pub(super) fn row_budget(visible_cols: usize) -> usize {
+    (CELL_BUDGET / visible_cols.max(1)).min(MAX_ROWS as usize)
+}
+
 impl Plan {
     pub fn build(ctx: &Ctx) -> Plan {
         let sh = ctx.sheet;
@@ -120,6 +125,13 @@ impl Plan {
                 max_col = max_col.max(m.c1 as usize + 1);
             }
         }
+        Plan::from_extent(ctx, last_row, max_col)
+    }
+
+    /// BIFF already supplies the inclusive data/merge extent, even when the adapter has
+    /// skipped values below the preview budget.
+    pub(super) fn from_extent(ctx: &Ctx, last_row: u32, max_col: usize) -> Plan {
+        let sh = ctx.sheet;
         let ncols = max_col.min(MAX_COLS as usize);
 
         let default_px = default_width_px(sh);
@@ -155,7 +167,7 @@ impl Plan {
 
         // Visible rows.
         let nv = vcols.len().max(1);
-        let max_rows = (CELL_BUDGET / nv).min(MAX_ROWS as usize);
+        let max_rows = row_budget(nv);
         let mut vrows = Vec::new();
         let mut row_meta = Vec::new();
         let mut row_h = Vec::new();
@@ -300,7 +312,8 @@ impl Plan {
             }
             first = false;
         };
-        for n in notes {
+        let empty = (self.parts.is_empty() && extra.is_empty()).then_some("此工作表没有可显示的数据");
+        for n in notes.iter().map(String::as_str).chain(empty) {
             sep(&mut o);
             o.push_str(r#"{"k":"el","p":{"tag":"div","class":"xmsg","text":""#);
             push_text(&mut o, n, false);

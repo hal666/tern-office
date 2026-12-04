@@ -20,12 +20,13 @@ tern plugin install github.com/hal666/tern-office-preview
 
 ## 打开文档
 
-在 Tern 的 Files 文件面板中点击文件，或运行 `tern open "C:\文档\报表.xlsx"`。
+在 Tern 的 Files 面板点击文件，将文件拖到窗格的分屏提示区，在资源管理器中选择**打开方式 → Tern**，或运行 `tern open "C:\文档\报表.xls"`。
 
 | 格式 | 支持的扩展名 | 预览内容 |
 | --- | --- | --- |
 | Word | `.docx`、`.docm`、`.dotx`、`.dotm` | 标题和目录、富文本、编号列表、表格、图片、脚注和公式 |
 | Excel | `.xlsx`、`.xlsm`、`.xltx`、`.xltm` | 多工作表、合并单元格、数字与日期格式、冻结的标题行和图片 |
+| Excel 97–2003 | `.xls`（二进制工作簿） | 直接查看工作表和单元格；无需转换文件，不运行宏 |
 
 点击单元格后，可用方向键移动选区，按 `y` 复制单元格文本。再次打开未修改的文档时，渲染器会复用磁盘缓存。
 
@@ -41,7 +42,7 @@ tern plugin install github.com/hal666/tern-office-preview
 
 ## 限制
 
-不支持旧版 `.doc`、`.xls`、加密文档或 PowerPoint 文件。图表显示为占位框；SmartArt、EMF/WMF 图片和电子表格条件格式不会渲染。
+不支持旧版 Word `.doc`、加密文档或 PowerPoint 文件。旧版 Excel 以读取单元格内容为主，不还原原始样式。将 HTML 或 CSV 改名为 `.xls` 并不会变成二进制工作簿。图表、SmartArt、EMF/WMF 图片和电子表格条件格式不会渲染。
 
 ## 从源码构建渲染器（仅供维护者使用）
 
@@ -53,10 +54,10 @@ tern plugin install github.com/hal666/tern-office-preview
 
 脚本使用 `stable-x86_64-pc-windows-gnu` 工具链，按 `native/Cargo.lock` 锁定的依赖版本对 `native/Cargo.toml` 执行 `cargo build --locked --release`，并将生成的程序复制到 `bin/windows/office-preview.exe`。不需要 Visual Studio。修改渲染器后，请将源码和重新构建的可执行文件一起提交，用户直接安装时即可获得新版本。
 
-[Windows 工作流](.github/workflows/renderers.yml)先用仓库内的程序渲染 Word 和 Excel 示例，再从源码构建并对两个示例重复检查。在本地使用 Python 3.9 或更高版本可以运行同样的输出检查：
+[Windows 工作流](.github/workflows/renderers.yml)使用仓库附带的程序和从源码构建的程序分别验证 Word、新版 Excel 和旧版 Excel 样例。在本地使用 Python 3.9 或更高版本可以运行同样的检查：
 
 ```powershell
-python tests/check_output.py tests/fixtures/sample.docx tests/fixtures/sample.xlsx
+python tests/check_output.py tests/fixtures/sample.docx tests/fixtures/sample.xlsx tests/fixtures/sample.xls
 ```
 
 ## 许可与来源

@@ -9,6 +9,8 @@ on:
       - tests/check_output.py
       - tests/fixtures/sample.docx
       - tests/fixtures/sample.xlsx
+      - tests/fixtures/sample.xls
+      - tests/fixtures/make_xls.py
       - office.css
       - chrome.css
       - .github/workflows/renderers.yml
@@ -26,8 +28,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Smoke-test the bundled Word and Excel renderer
-        run: python tests/check_output.py tests/fixtures/sample.docx tests/fixtures/sample.xlsx
+        run: python tests/check_output.py tests/fixtures/sample.docx tests/fixtures/sample.xlsx tests/fixtures/sample.xls
       - name: Build the bundled executable from locked sources
         run: .\scripts\build.ps1
       - name: Smoke-test the rebuilt Word and Excel renderer
-        run: python tests/check_output.py tests/fixtures/sample.docx tests/fixtures/sample.xlsx
+        run: python tests/check_output.py tests/fixtures/sample.docx tests/fixtures/sample.xlsx tests/fixtures/sample.xls

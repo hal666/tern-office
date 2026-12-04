@@ -1,4 +1,4 @@
-//! `office-preview`: turns a .docx / .xlsx into Tern view trees on disk.
+//! `office-preview`: turns Word documents and Excel workbooks into Tern view trees on disk.
 //!
 //! ```text
 //! office-preview render <file> --cache <dir>   render (or reuse) and print {"ok":true,"dir":…,"meta":…}
@@ -131,12 +131,15 @@ pub fn render(file: &Path, cache: &Path) -> Result<(PathBuf, Value), String> {
 
 fn render_into(path: &Path, dir: &Path) -> Result<Value, String> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let mut package = pkg::Package::open(path)?;
     let mut out = out::Out::new(dir.to_path_buf());
-    let kind = package.kind();
-    let mut meta = match kind {
-        pkg::Kind::Docx => docx::render(&mut package, &mut out)?,
-        pkg::Kind::Xlsx => xlsx::render(&mut package, &mut out)?,
+    let mut meta = if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("xls")) {
+        xlsx::render_xls(path, &mut out)?
+    } else {
+        let mut package = pkg::Package::open(path)?;
+        match package.kind() {
+            pkg::Kind::Docx => docx::render(&mut package, &mut out)?,
+            pkg::Kind::Xlsx => xlsx::render(&mut package, &mut out)?,
+        }
     };
     if let Value::Object(m) = &mut meta {
         m.insert("v".into(), json!(RENDER_VERSION));

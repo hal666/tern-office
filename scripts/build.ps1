@@ -15,6 +15,7 @@ function Get-RemapFlags([string]$from, [string]$to) {
 }
 
 $previousFlags = $env:CARGO_ENCODED_RUSTFLAGS
+$previousPath = $env:Path
 try {
     # Cargo's unit separator preserves flags that contain paths with spaces.
     $env:CARGO_ENCODED_RUSTFLAGS = @(
@@ -24,10 +25,25 @@ try {
         Get-RemapFlags $targetDir '/target'
     ) -join [char]31
 
-    rustup run --install "stable-$target" cargo build --locked --release --manifest-path $manifest --target $target --target-dir $targetDir
+    $sysroot = rustup run --install "stable-$target" rustc --print sysroot
+    if ($LASTEXITCODE -ne 0) { throw "Cannot locate the Windows GNU toolchain." }
+    $llvmBin = Join-Path $sysroot "lib\rustlib\$target\bin"
+    $llvmAr = Join-Path $llvmBin 'llvm-ar.exe'
+    if (-not (Test-Path -LiteralPath $llvmAr)) {
+        rustup component add --toolchain "stable-$target" llvm-tools
+        if ($LASTEXITCODE -ne 0) { throw "Cannot install Rust's LLVM import-library tool." }
+    }
+    # LLVM's archive driver selects dlltool mode by its executable name. Unlike GNU
+    # dlltool from rustup it does not require a separately installed MinGW assembler.
+    $hostTools = Join-Path $targetDir 'host-tools'
+    [void][System.IO.Directory]::CreateDirectory($hostTools)
+    Copy-Item -LiteralPath $llvmAr -Destination (Join-Path $hostTools 'dlltool.exe') -Force
+    $env:Path = "$hostTools;$sysroot\bin;$llvmBin;$previousPath"
+    rustup run "stable-$target" cargo build --locked --release --manifest-path $manifest --target $target --target-dir $targetDir
     if ($LASTEXITCODE -ne 0) { throw "Renderer build failed (exit $LASTEXITCODE)." }
 } finally {
     $env:CARGO_ENCODED_RUSTFLAGS = $previousFlags
+    $env:Path = $previousPath
 }
 
 $bin = Join-Path $root 'bin\windows'

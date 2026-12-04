@@ -1,4 +1,4 @@
-//! .xlsx rendering: workbook → sheets → HTML-table parts.
+//! Excel rendering: OOXML and legacy BIFF workbooks → sheets → interactive grid parts.
 //!
 //! * `numfmt` — Excel number formats (the heart of showing values the way Excel does)
 //! * `styles` — `styles.xml` boiled down to one class string per cell format
@@ -8,11 +8,14 @@
 //! * `drawing` — pictures and charts anchored in a sheet
 
 mod drawing;
+mod legacy;
 pub mod numfmt;
 mod sheet;
 mod strings;
 mod styles;
 mod table;
+
+pub use legacy::render_xls;
 
 use crate::color::Theme;
 use crate::node::Node;
@@ -32,6 +35,16 @@ struct SheetOut {
     cols: u32,
     parts: Vec<(String, String)>,
     notes: Vec<String>,
+}
+
+impl SheetOut {
+    fn into_meta(self, name: &str, state: &str) -> Value {
+        json!({
+            "name": name, "state": state, "rows": self.rows, "cols": self.cols,
+            "parts": self.parts.into_iter().map(|(file, label)| json!({ "file": file, "label": label })).collect::<Vec<_>>(),
+            "notes": self.notes,
+        })
+    }
 }
 
 struct Book<'a> {
@@ -78,7 +91,7 @@ pub fn render(pkg: &mut Package, out: &mut Out) -> Result<Value, String> {
     let sheets_el = child(root, "x", "sheets").ok_or("工作簿中没有工作表")?;
     let mut sheets = Vec::new();
     for (si, n) in elems(sheets_el).filter(|n| is(*n, "x", "sheet")).enumerate() {
-        let name = n.attribute("name").unwrap_or("Sheet").to_string();
+        let name = n.attribute("name").unwrap_or("Sheet");
         let state = match n.attribute("state") {
             Some("hidden") => "hidden",
             Some("veryHidden") => "veryHidden",
@@ -96,15 +109,12 @@ pub fn render(pkg: &mut Package, out: &mut Out) -> Result<Value, String> {
             }
             Some(_) => message_sheet(pkg, out, si, "此类工作表（对话框 / 宏表）不支持预览", None),
         }?;
-        sheets.push(json!({
-            "name": name,
-            "state": state,
-            "rows": res.rows,
-            "cols": res.cols,
-            "parts": res.parts.iter().map(|(f, l)| json!({"file": f, "label": l})).collect::<Vec<_>>(),
-            "notes": res.notes,
-        }));
+        sheets.push(res.into_meta(name, state));
     }
+    workbook_meta(sheets, active)
+}
+
+fn workbook_meta(sheets: Vec<Value>, active: usize) -> Result<Value, String> {
     if sheets.is_empty() {
         return Err("工作簿中没有工作表".into());
     }
@@ -135,13 +145,16 @@ fn message_sheet(
             }
         }
     }
+    write_message(out, si, msg, nodes, &files)
+}
 
+fn write_message(out: &Out, si: usize, msg: &str, nodes: Vec<Node>, files: &[String]) -> Result<SheetOut, String> {
     let mut root = Node::el("div").class("opv opx").child(Node::el("div").class("xmsg").text(msg));
     for n in nodes {
         root.push(n);
     }
     let file = format!("s{si}-0");
-    out.write_part_raw(&file, &root.into_value().to_string(), &files)?;
+    out.write_part_raw(&file, &root.into_value().to_string(), files)?;
     Ok(SheetOut { rows: 0, cols: 0, parts: vec![(file, "1".into())], notes: vec![msg.to_string()] })
 }
 
@@ -158,12 +171,11 @@ fn worksheet(
     let sh = sheet::parse(&bytes, cctx, &srels, book.date1904);
     drop(bytes);
     let ctx = Ctx::new(&sh, book.styles, book.strings, book.date1904);
-    let plan = Plan::build(&ctx);
+    let mut plan = Plan::build(&ctx);
 
     // Pictures and charts go after the table, in the last part.
     let mut extra_nodes = Vec::new();
     let mut files = Vec::new();
-    let mut notes = plan.notes.clone();
     if let Some(rel) = sh.drawing_rid.as_ref().and_then(|id| srels.get(id)).filter(|r| !r.external) {
         let col_px = |c: u32| plan.all_px.get(c as usize).copied().unwrap_or(plan.default_px);
         let default_row = sh.default_row_ht.map_or(20.0, |h| h * 4.0 / 3.0);
@@ -174,38 +186,19 @@ fn worksheet(
         let dr = drawing::parse(pkg, &rel.target, &col_px, &row_px);
         (extra_nodes, files) = drawing::nodes(&dr, pkg, out);
         if dr.shapes > 0 {
-            notes.push(format!("含 {} 个形状或文本框（未显示）", dr.shapes));
+            plan.notes.push(format!("含 {} 个形状或文本框（未显示）", dr.shapes));
         }
     }
     if sh.has_cf {
-        notes.push("含条件格式（未显示）".into());
+        plan.notes.push("含条件格式（未显示）".into());
     }
     let extra = extra_nodes.into_iter().map(|n| n.into_value().to_string()).collect::<Vec<_>>().join(",");
 
-    let mut part_notes = notes.clone();
-    if plan.parts.is_empty() && extra.is_empty() {
-        part_notes.push("此工作表没有可显示的数据".into());
-    }
-    let nparts = plan.parts.len().max(1);
-    write_parts(&ctx, &plan, &part_notes, &extra, &files, out, si, sh.no_grid, nparts)?;
-    let parts = (0..nparts)
-        .map(|i| (format!("s{si}-{i}"), if plan.parts.is_empty() { "1".to_string() } else { plan.label(i) }))
-        .collect();
-    Ok(SheetOut { rows: plan.used_rows, cols: plan.used_cols, parts, notes })
+    write_parts(&ctx, plan, &extra, &files, out, si)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn write_parts(
-    ctx: &Ctx,
-    plan: &Plan,
-    notes: &[String],
-    extra: &str,
-    files: &[String],
-    out: &Out,
-    si: usize,
-    no_grid: bool,
-    nparts: usize,
-) -> Result<(), String> {
+fn write_parts(ctx: &Ctx, plan: Plan, extra: &str, files: &[String], out: &Out, si: usize) -> Result<SheetOut, String> {
+    let nparts = plan.parts.len().max(1);
     let next = AtomicUsize::new(0);
     let errors: Mutex<Vec<String>> = Mutex::new(Vec::new());
     let work = || loop {
@@ -214,7 +207,7 @@ fn write_parts(
             break;
         }
         let last = i + 1 == nparts;
-        let json = plan.render_part(ctx, i, notes, if last { extra } else { "" }, no_grid);
+        let json = plan.render_part(ctx, i, &plan.notes, if last { extra } else { "" }, ctx.sheet.no_grid);
         let imgs: &[String] = if last { files } else { &[] };
         if let Err(e) = out.write_part_raw(&format!("s{si}-{i}"), &json, imgs) {
             if let Ok(mut v) = errors.lock() {
@@ -233,10 +226,13 @@ fn write_parts(
             }
         });
     }
-    match errors.into_inner().ok().and_then(|v| v.into_iter().next()) {
-        Some(e) => Err(e),
-        None => Ok(()),
+    if let Some(e) = errors.into_inner().ok().and_then(|v| v.into_iter().next()) {
+        return Err(e);
     }
+    let parts = (0..nparts)
+        .map(|i| (format!("s{si}-{i}"), if plan.parts.is_empty() { "1".into() } else { plan.label(i) }))
+        .collect();
+    Ok(SheetOut { rows: plan.used_rows, cols: plan.used_cols, parts, notes: plan.notes })
 }
 
 #[cfg(test)]

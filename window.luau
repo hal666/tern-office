@@ -11,6 +11,7 @@ local EXTENSIONS = {
 	docm = true,
 	dotx = true,
 	dotm = true,
+	xls = true,
 	xlsx = true,
 	xlsm = true,
 	xltx = true,

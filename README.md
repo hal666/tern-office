@@ -20,12 +20,13 @@ The plugin runs `bin/windows/office-preview.exe` directly from the installed rep
 
 ## Open a document
 
-Click the file in Tern's Files panel, or run `tern open "C:\Documents\report.xlsx"`.
+Click a file in Tern's Files panel, drop it onto a pane's split target, choose Tern in Windows Explorer's **Open with**, or run `tern open "C:\Documents\report.xls"`.
 
 | Format | Extensions | What you can preview |
 | --- | --- | --- |
 | Word | `.docx`, `.docm`, `.dotx`, `.dotm` | Headings and outline, styled text, numbered lists, tables, images, footnotes, and equations |
 | Excel | `.xlsx`, `.xlsm`, `.xltx`, `.xltm` | Multiple sheets, merged cells, number and date formats, frozen header rows, and images |
+| Excel 97–2003 | `.xls` (binary workbook) | Read worksheet cells without converting the file or running macros |
 
 Click a spreadsheet cell to select it, then use the arrow keys to move or `y` to copy its text. Unchanged documents reuse the renderer's disk cache.
 
@@ -43,7 +44,7 @@ Click a spreadsheet cell to select it, then use the arrow keys to move or `y` to
 
 ## Limitations
 
-Legacy `.doc` and `.xls` files, encrypted documents, and PowerPoint files are not supported. Charts appear as placeholders; SmartArt, EMF/WMF images, and spreadsheet conditional formatting are not rendered.
+Legacy Word `.doc`, encrypted documents, and PowerPoint files are not supported. Legacy Excel preview focuses on cell data rather than the original styling. Renaming an HTML page or CSV to `.xls` does not make it a binary workbook. Charts, SmartArt, EMF/WMF images, and spreadsheet conditional formatting are not rendered.
 
 ## Build the renderer (maintainers only)
 
@@ -55,10 +56,10 @@ With [rustup](https://rustup.rs/) installed, run this from the repository root i
 
 The script uses the `stable-x86_64-pc-windows-gnu` toolchain to run `cargo build --locked --release` against `native/Cargo.toml` and `native/Cargo.lock`. It copies the executable to `bin/windows/office-preview.exe`. Visual Studio is not required. Commit the updated executable alongside renderer changes so a direct install includes them.
 
-The [Windows workflow](.github/workflows/renderers.yml) renders the Word and Excel fixtures with the bundled executable, then builds from source and checks both fixtures again. To run the same output check locally with Python 3.9 or later:
+The [Windows workflow](.github/workflows/renderers.yml) checks Word, modern Excel, and binary Excel samples against both the bundled executable and a build from source. To run the same output check locally with Python 3.9 or later:
 
 ```powershell
-python tests/check_output.py tests/fixtures/sample.docx tests/fixtures/sample.xlsx
+python tests/check_output.py tests/fixtures/sample.docx tests/fixtures/sample.xlsx tests/fixtures/sample.xls
 ```
 
 ## License

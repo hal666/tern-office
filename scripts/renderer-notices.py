@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
+import json
 from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
@@ -33,6 +34,11 @@ def notices(pkg):
 
 if __name__ == '__main__':
     packages = tomllib.loads((ROOT / 'native/Cargo.lock').read_text())['package']
+    metadata = json.loads(subprocess.check_output([
+        'cargo', 'metadata', '--locked', '--format-version', '1',
+        '--filter-platform', 'x86_64-pc-windows-gnu', '--manifest-path', str(ROOT / 'native/Cargo.toml'),
+    ]))
+    windows_crates = {(p['name'], p['version']) for p in metadata['packages']}
     docs = Path(subprocess.check_output(['rustc', '--print', 'sysroot'], text=True).strip()) / 'share/doc'
     output = ROOT / 'bin/THIRD-PARTY-NOTICES.txt'
     output.parent.mkdir(exist_ok=True)
@@ -41,6 +47,6 @@ if __name__ == '__main__':
     for name in ('README.txt', 'COPYING.RUNTIME', 'COPYING3'):
         sections.append('GNU toolchain — ' + name + '\n\n' + (docs / name).read_text(encoding='utf-8').strip())
     with ThreadPoolExecutor(max_workers=8) as pool:
-        sections.extend(pool.map(notices, (p for p in packages if 'checksum' in p)))
+        sections.extend(pool.map(notices, (p for p in packages if 'checksum' in p and (p['name'], p['version']) in windows_crates)))
     text = '\n\n' + ('\n\n' + '=' * 72 + '\n\n').join(sections)
     output.write_text('Office Preview renderer — Rust dependency licenses' + text + '\n', encoding='utf-8', newline='\n')

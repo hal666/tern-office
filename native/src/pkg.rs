@@ -41,7 +41,7 @@ impl Package {
         let n = f.read(&mut magic).unwrap_or(0);
         if n >= 8 && magic == [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1] {
             return Err(
-                "这是旧版二进制格式（.doc / .xls）或加密的 Office 文件，无法预览；请另存为 .docx / .xlsx".into(),
+                "这不是未加密的 Office Open XML 文档。旧版 Excel 工作簿请以 .xls 打开；旧版 Word .doc 和加密文档不支持预览".into(),
             );
         }
         if n < 4 || &magic[..4] != b"PK\x03\x04" {

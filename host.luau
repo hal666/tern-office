@@ -1,5 +1,5 @@
 --!strict
--- Block `office-preview.doc`: previews the .docx / .xlsx given as its argument.
+-- Block `office-preview.doc`: previews the Word document or Excel workbook at its argument path.
 --
 -- The bundled Windows x64 renderer (run through tern.process.run) turns the file into part files of
 -- view nodes in <data>/cache; the block shows one part at a time and sends the part's pictures

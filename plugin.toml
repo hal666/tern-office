@@ -1,8 +1,8 @@
 schema = 1
 id = "office-preview"
 name = "Office 预览"
-version = "0.3.0"
-description = "在 Tern 里原生预览 Word (.docx) 与 Excel (.xlsx)：样式、表格、合并单元格、数字格式、图片、公式。"
+version = "0.4.0"
+description = "在 Tern 里原生预览 Word (.docx) 与 Excel (.xlsx、旧版 .xls) 文件。"
 icon = "file"
 host = "host.luau"
 window = "window.luau"
@@ -11,5 +11,5 @@ styles = ["office.css", "chrome.css"]
 [[blocks]]
 id = "doc"
 title = "Office 预览"
-files = ["*.docx", "*.docm", "*.dotx", "*.dotm", "*.xlsx", "*.xlsm", "*.xltx", "*.xltm"]
+files = ["*.docx", "*.docm", "*.dotx", "*.dotm", "*.xls", "*.xlsx", "*.xlsm", "*.xltx", "*.xltm"]
 palette = false

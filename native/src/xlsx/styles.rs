@@ -194,14 +194,27 @@ pub struct Styles {
     pub indexed: Vec<Rgb>,
 }
 
-impl Styles {
-    pub fn parse(xml_text: Option<&str>, theme: &Theme) -> Styles {
-        let mut st = Styles {
+impl Default for Styles {
+    fn default() -> Self {
+        Styles {
             xfs: vec![Xf::plain()],
             formats: vec![Format::general()],
             table_class: String::new(),
             indexed: Vec::new(),
-        };
+        }
+    }
+}
+
+impl Styles {
+    /// A plain cell style with a number format, for workbooks without OOXML cellXfs.
+    pub(super) fn add_number_format(&mut self, code: &str) -> u16 {
+        self.xfs.push(Xf { fmt: self.formats.len(), ..Xf::plain() });
+        self.formats.push(numfmt::parse(code));
+        (self.xfs.len() - 1) as u16
+    }
+
+    pub fn parse(xml_text: Option<&str>, theme: &Theme) -> Styles {
+        let mut st = Styles::default();
         let Some(text) = xml_text else { return st };
         let Ok(doc) = roxmltree::Document::parse_with_options(text, xml::OPTS) else { return st };
         let root = doc.root_element();
