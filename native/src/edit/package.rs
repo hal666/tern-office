@@ -1,0 +1,273 @@
+use super::*;
+use std::{collections::HashSet, fs::File, io::{BufReader, BufWriter, Read, Seek}};
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
+
+const CT: &str = "http://schemas.openxmlformats.org/package/2006/content-types";
+const PKG_REL: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+const WORKBOOK: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
+const WORKSHEET: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
+const SST: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml";
+const STYLES: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml";
+const ACTIVE: &str = "含宏、数字签名、嵌入对象或外部数据的工作簿不能轻编辑，请使用 WPS 或 Excel";
+const BIG: &str = "工作簿超过轻编辑的安全上限，请使用 WPS 或 Excel";
+const XML_LIMIT: u64 = 32*1024*1024;
+const CONTROL_LIMIT: u64 = 2*1024*1024;
+
+type Zip<'a> = ZipArchive<BufReader<&'a File>>;
+type Rels = HashMap<String,(String,String)>;
+pub(super) struct Book<'a> {
+    zip: Zip<'a>, main: String, sheets: HashMap<String,String>, sst: Option<String>, styles: Option<String>,
+    text_styles: Option<Vec<bool>>, special: HashSet<String>,
+}
+fn active(s: &str) -> bool {
+    ["macroenabled","macrosheet","intlmacrosheet","vbaproject","vbadata","digital-signature","xmlsignature","_xmlsignatures", "activex","oleobject","/embeddings/","externallink","attachedtoolbars","customui","/controlprops","connections+xml"].iter().any(|v|s.contains(v))
+}
+fn simple(s: &str) -> bool { !s.is_empty() && !s.contains(['\\',':','?','#','%']) && !s.chars().any(char::is_control) }
+fn part_name(s: &str) -> bool { simple(s) && s.split('/').all(|p| !matches!(p,""|"."|"..")) }
+fn resolve(src: &str, target: &str) -> Res<String> {
+    if !simple(target) { return Err(INVALID.into()); }
+    let mut parts: Vec<&str> = Vec::new();
+    let relative = if let Some(abs) = target.strip_prefix('/') { abs } else {
+        if let Some((dir,_)) = src.rsplit_once('/') { parts.extend(dir.split('/')); }
+        target
+    };
+    for p in relative.split('/') { match p {
+        "" => return Err(INVALID.into()), "." => (), ".." => { parts.pop().ok_or(INVALID)?; }, _ => parts.push(p),
+    } }
+    let name = parts.join("/");
+    if !part_name(&name) { return Err(INVALID.into()); }
+    Ok(name)
+}
+fn rel_source(path: &str) -> Res<&str> { path.strip_suffix(".rels").ok_or_else(||INVALID.into()) }
+fn read_part(zip: &mut Zip, part: &str, limit: u64) -> Res<String> {
+    let f = zip.by_name(part).map_err(ioerr)?;
+    let size = f.size();
+    if size > limit { return Err(BIG.into()); }
+    let mut s = String::new();
+    f.take(size+1).read_to_string(&mut s).map_err(|e|format!("无法读取 UTF-8 XML 部件 {part}：{e}"))?;
+    if s.len() as u64 != size { return Err(INVALID.into()); }
+    Ok(s)
+}
+fn office_rel(kind: &str, role: &str) -> bool { kind.strip_prefix(R).and_then(|s|s.strip_prefix('/')) == Some(role) }
+
+impl<'a> Book<'a> {
+    pub(super) fn open(file: &'a File) -> Res<Self> {
+        let mut zip = ZipArchive::new(BufReader::new(file)).map_err(|e|format!("不是可编辑的未加密 .xlsx 工作簿：{e}"))?;
+        if zip.len()>8192 || zip.decompressed_size().is_none_or(|n| n>1024*1024*1024) { return Err(BIG.into()); }
+        if zip.offset()!=0 || zip.has_duplicate_names() || zip.has_overlapping_entries().map_err(ioerr)? { return Err(INVALID.into()); }
+        zip.validate_header_consistency().map_err(ioerr)?;
+        let mut names = HashSet::new();
+        let mut rel_parts = Vec::new();
+        let mut control_bytes = 0u64;
+        for i in 0..zip.len() {
+            let f = zip.by_index_raw(i).map_err(ioerr)?;
+            let name = std::str::from_utf8(f.name_raw()).map_err(|_|INVALID)?;
+            let lower = name.to_ascii_lowercase();
+            if active(&lower) || [".exe",".dll",".xll",".xla",".vbs",".js",".bin"].iter().any(|v|lower.ends_with(v)) { return Err(ACTIVE.into()); }
+            if !part_name(name.strip_suffix('/').unwrap_or(name)) || !names.insert(lower.clone()) || f.encrypted() || f.is_symlink()
+                || !matches!(f.compression(),CompressionMethod::Stored | CompressionMethod::Deflated) { return Err(INVALID.into()); }
+            if lower.ends_with(".rels") {
+                control_bytes = control_bytes.saturating_add(f.size());
+                if control_bytes > 16*1024*1024 { return Err(BIG.into()); }
+                rel_parts.push(name.to_owned());
+            }
+        }
+        let ct = read_part(&mut zip,"[Content_Types].xml",CONTROL_LIMIT)?;
+        let ct_doc = xml(&ct)?;
+        let root = ct_doc.root_element();
+        if !root.has_tag_name((CT,"Types")) { return Err(INVALID.into()); }
+        let mut types = HashMap::new();
+        let mut defaults = HashMap::new();
+        for n in children(root) {
+            let value = n.attribute("ContentType").ok_or(INVALID)?;
+            let lc = value.to_ascii_lowercase();
+            if active(&lc) || lc.contains("sheetmetadata") || lc.contains("richvalue") || lc.contains("spreadsheetml.revision") { return Err(ACTIVE.into()); }
+            if n.has_tag_name((CT,"Override")) {
+                let part = n.attribute("PartName").and_then(|s|s.strip_prefix('/')).ok_or(INVALID)?;
+                if !part_name(part) || zip.index_for_name(part).is_none() || types.insert(part,value).is_some() { return Err(INVALID.into()); }
+            } else if n.has_tag_name((CT,"Default")) {
+                if defaults.insert(n.attribute("Extension").ok_or(INVALID)?.to_ascii_lowercase(),value).is_some() { return Err(INVALID.into()); }
+            } else { return Err(INVALID.into()); }
+        }
+        let content = |name: &str| types.get(name).copied().or_else(|| defaults.get(&name.rsplit_once('.')?.1.to_ascii_lowercase()).copied());
+        let mut relationships = HashMap::<String,Rels>::new();
+        let mut special = HashSet::new();
+        for part in rel_parts {
+            if content(&part) != Some("application/vnd.openxmlformats-package.relationships+xml") { return Err(INVALID.into()); }
+            let source = if part=="_rels/.rels" { String::new() } else {
+                let stem = rel_source(&part)?;
+                if let Some((dir,name)) = stem.rsplit_once("/_rels/") { format!("{dir}/{name}") }
+                else { stem.strip_prefix("_rels/").ok_or(INVALID)?.to_owned() }
+            };
+            if !source.is_empty() && zip.index_for_name(&source).is_none() { return Err(INVALID.into()); }
+            let s = read_part(&mut zip,&part,CONTROL_LIMIT)?;
+            let d = xml(&s)?;
+            if !d.root_element().has_tag_name((PKG_REL,"Relationships")) { return Err(INVALID.into()); }
+            let mut rels = Rels::new();
+            let mut ids = HashSet::new();
+            for n in children(d.root_element()) {
+                if !n.has_tag_name((PKG_REL,"Relationship")) { return Err(INVALID.into()); }
+                let id = n.attribute("Id").ok_or(INVALID)?;
+                let kind = n.attribute("Type").ok_or(INVALID)?;
+                let target = n.attribute("Target").ok_or(INVALID)?;
+                if id.is_empty() || !ids.insert(id) { return Err(INVALID.into()); }
+                if active(&kind.to_ascii_lowercase()) { return Err(ACTIVE.into()); }
+                match n.attribute("TargetMode") {
+                    Some("External") if office_rel(kind,"hyperlink") => continue,
+                    Some("External") => return Err(ACTIVE.into()), None|Some("Internal") => (), _ => return Err(INVALID.into()),
+                }
+                let target = resolve(&source,target)?;
+                if zip.index_for_name(&target).is_none() { return Err(INVALID.into()); }
+                if office_rel(kind,"pivotTable") || office_rel(kind,"queryTable") || office_rel(kind,"table") { special.insert(source.clone()); }
+                rels.insert(id.to_owned(),(kind.to_owned(),target));
+            }
+            if relationships.insert(source,rels).is_some() { return Err(INVALID.into()); }
+        }
+        let root_rels = relationships.remove("").ok_or(INVALID)?;
+        let unique = |rels: &Rels, role: &str| -> Res<Option<String>> {
+            let mut it = rels.values().filter(|(k,_)|office_rel(k,role));
+            let first = it.next().map(|(_,t)|t.clone());
+            if it.next().is_some() { Err(INVALID.into()) } else { Ok(first) }
+        };
+        let main = unique(&root_rels,"officeDocument")?.ok_or(INVALID)?;
+        if content(&main)!=Some(WORKBOOK) { return Err("文件内容不是普通 .xlsx 工作簿，修改扩展名不会转换格式".into()); }
+        let rels = relationships.remove(&main).ok_or(INVALID)?;
+        let sst = unique(&rels,"sharedStrings")?;
+        let styles = unique(&rels,"styles")?;
+        for (part,expected) in [(&sst,SST),(&styles,STYLES)] { if part.as_ref().is_some_and(|p|content(p)!=Some(expected)) { return Err(INVALID.into()); } }
+        let s = read_part(&mut zip,&main,CONTROL_LIMIT)?;
+        let d = xml(&s)?;
+        let root = d.root_element();
+        if !is(root,"workbook") { return Err(INVALID.into()); }
+        for n in root.descendants().filter(Node::is_element) {
+            if is(n,"workbookProtection") && n.attributes().any(|a| !matches!((a.name(),a.value()), ("lockStructure"|"lockWindows"|"lockRevision","0"|"false")))
+                || is(n,"fileSharing") || matches!(n.tag_name().name(),"AlternateContent"|"externalReferences") { return Err("受保护、共享或带兼容分支的工作簿不能轻编辑，请使用 WPS 或 Excel".into()); }
+        }
+        let mut sheets = HashMap::new();
+        let mut sheet_names = HashSet::new();
+        let mut sheet_parts = HashSet::new();
+        for n in children(only(root,"sheets")?) {
+            if !is(n,"sheet") { return Err(INVALID.into()); }
+            let name = n.attribute("name").ok_or(INVALID)?;
+            let (k,target) = rels.get(n.attribute((R,"id")).ok_or(INVALID)?).ok_or(INVALID)?;
+            if !sheet_names.insert(name.to_lowercase()) || !sheet_parts.insert(target) { return Err(INVALID.into()); }
+            if office_rel(k,"worksheet") && content(target)==Some(WORKSHEET) {
+                if n.attribute("state").unwrap_or("visible")=="visible" { sheets.insert(name.to_owned(),target.clone()); }
+            } else if !office_rel(k,"chartsheet") { return Err(INVALID.into()); }
+        }
+        if sheets.is_empty() { return Err("没有可编辑的可见工作表".into()); }
+        Ok(Self { zip, main, sheets, sst, styles, text_styles:None, special })
+    }
+    pub(super) fn editable_sheet(&mut self) -> Res<()> {
+        // A workbook whose only visible sheets are protected or unsupported must
+        // not advertise an editable snapshot (including unchanged Save As).
+        let mut reason = "没有可轻编辑的普通工作表，请使用 WPS 或 Excel".to_owned();
+        for part in self.sheets.values().filter(|p| !self.special.contains(*p)) {
+            match read_part(&mut self.zip,part,XML_LIMIT).and_then(|s| sheet::eligible(&s)) {
+                Ok(()) => return Ok(()),
+                Err(e) => reason = e,
+            }
+        }
+        Err(reason)
+    }
+    fn load_styles(&mut self) -> Res<Vec<bool>> {
+        let Some(p) = &self.styles else { return Ok(vec![false]); };
+        let s = read_part(&mut self.zip,p,XML_LIMIT)?;
+        let d = xml(&s)?;
+        let root = d.root_element();
+        if !is(root,"styleSheet") { return Err(INVALID.into()); }
+        let mut ids = HashSet::from([49u32]);
+        for n in children(root).filter(|n|is(*n,"numFmts")).flat_map(children) {
+            if is(n,"numFmt") && n.attribute("formatCode")==Some("@") { ids.insert(n.attribute("numFmtId").and_then(|s|s.parse().ok()).ok_or(INVALID)?); }
+        }
+        let forced = |n: Node| -> Res<bool> {
+            Ok(ids.contains(&n.attribute("numFmtId").unwrap_or("0").parse::<u32>().map_err(|_|INVALID)?) || matches!(n.attribute("quotePrefix"),Some("true"|"1")))
+        };
+        let mut base = Vec::new();
+        for n in children(root).filter(|n|is(*n,"cellStyleXfs")).flat_map(children) { if !is(n,"xf") {return Err(INVALID.into());} base.push(forced(n)?); }
+        let mut out = Vec::new();
+        for n in children(only(root,"cellXfs")?) {
+            if !is(n,"xf") { return Err(INVALID.into()); }
+            let parent = n.attribute("xfId").map(|v|v.parse::<usize>()).transpose().map_err(|_|INVALID)?;
+            out.push(forced(n)? || parent.and_then(|i|base.get(i)).copied().unwrap_or(false));
+        }
+        Ok(out)
+    }
+    pub(super) fn sheet(&mut self, name: &str, inputs: &Inputs) -> Res<(String,sheet::Plan)> {
+        let part = self.sheets.get(name).ok_or("工作表不存在、已隐藏或不是普通数据工作表")?.clone();
+        if self.special.contains(&part) { return Err("含结构化表、查询或数据透视表的工作表仅支持预览".into()); }
+        if self.text_styles.is_none() { self.text_styles = Some(self.load_styles()?); }
+        let styles = self.text_styles.as_deref().ok_or(INVALID)?;
+        let s = read_part(&mut self.zip,&part,XML_LIMIT)?;
+        let plan = sheet::plan(&s, inputs, styles, |ids| {
+            let s = read_part(&mut self.zip,self.sst.as_deref().ok_or(INVALID)?,XML_LIMIT)?;
+            let d = xml(&s)?;
+            let root = d.root_element();
+            if !is(root,"sst") { return Err(INVALID.into()); }
+            let mut out = HashMap::new();
+            for (idx,n) in children(root).take_while(|n|is(*n,"si")).enumerate() {
+                if ids.contains(&idx) { out.insert(idx,sheet::plain_string(n)?); }
+                if out.len()==ids.len() { break; }
+            }
+            if out.len()!=ids.len() { return Err(INVALID.into()); }
+            Ok(out)
+        })?;
+        Ok((part,plan))
+    }
+    pub(super) fn omit_sst_counts(&mut self, patches: &mut HashMap<String,Vec<Patch>>) -> Res<()> {
+        let part = self.sst.as_ref().ok_or(INVALID)?;
+        let s = read_part(&mut self.zip,part,XML_LIMIT)?;
+        let d = xml(&s)?;
+        // Inline replacements need no new shared-string references. Existing indices stay
+        // stable, including unused strings. Both aggregate counts are optional in CT_Sst.
+        let p: Vec<_> = d.root_element().attributes().filter(|a|a.namespace().is_none() && matches!(a.name(),"count"|"uniqueCount")).map(|a|(a.range(),String::new())).collect();
+        if !p.is_empty() { patches.insert(part.clone(),p); }
+        Ok(())
+    }
+    pub(super) fn mark_recalc(&mut self, patches: &mut HashMap<String,Vec<Patch>>) -> Res<()> {
+        let s = read_part(&mut self.zip,&self.main,CONTROL_LIMIT)?;
+        let d = xml(&s)?;
+        let root = d.root_element();
+        let mut p = Vec::new();
+        if children(root).any(|n|is(n,"calcPr")) {
+            let n = only(root,"calcPr")?;
+            let mut add = String::new();
+            for (key,val) in [("fullCalcOnLoad","1"),("forceFullCalc","1"),("calcCompleted","0")] {
+                if let Some(a) = n.attribute_node(key) { if a.value()!=val { p.push((a.range_value(),val.into())); } }
+                else { add.push_str(&format!(" {key}=\"{val}\"")); }
+            }
+            let pos = insertion(&s,n);
+            if !add.is_empty() { p.push((pos..pos,add)); }
+        } else {
+            let prev = children(root).filter(|n| is(*n,"sheets") || is(*n,"functionGroups") || is(*n,"definedNames")).last().ok_or(INVALID)?;
+            let pos = prev.range().end;
+            p.push((pos..pos,format!("<{}calcPr fullCalcOnLoad=\"1\" forceFullCalc=\"1\" calcCompleted=\"0\"/>",prefix(&s,root))));
+        }
+        if !p.is_empty() { patches.insert(self.main.clone(),p); }
+        Ok(())
+    }
+    pub(super) fn write(mut self, mut file: File, mut patches: HashMap<String,Vec<Patch>>) -> Res<File> {
+        if patches.is_empty() {
+            let mut source = self.zip.into_inner();
+            source.rewind().map_err(ioerr)?;
+            std::io::copy(&mut source,&mut file).map_err(ioerr)?;
+            return Ok(file);
+        }
+        let mut out = ZipWriter::new(BufWriter::new(file));
+        out.set_raw_comment(self.zip.comment().into()).map_err(ioerr)?;
+        for i in 0..self.zip.len() {
+            let f = self.zip.by_index_raw(i).map_err(ioerr)?;
+            let part = std::str::from_utf8(f.name_raw()).map_err(|_|INVALID)?;
+            if let Some(mut p) = patches.remove(part) {
+                let name = part.to_owned();
+                let opts = f.options();
+                drop(f);
+                let s = read_part(&mut self.zip,&name,XML_LIMIT)?;
+                out.start_file(name,opts).map_err(ioerr)?;
+                apply(&mut out,&s,&mut p)?;
+            } else { out.raw_copy_file(f).map_err(ioerr)?; }
+        }
+        if !patches.is_empty() { return Err(INVALID.into()); }
+        out.finish().map_err(ioerr)?.into_inner().map_err(ioerr)
+    }
+}

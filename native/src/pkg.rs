@@ -82,6 +82,18 @@ impl Package {
         self.kind
     }
 
+    pub(crate) fn revision_stamp(&self, stat: u64) -> Result<u64, String> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hash = DefaultHasher::new();
+        stat.hash(&mut hash);
+        let meta = self.zip.metadata();
+        for i in 0..meta.len() {
+            let entry = meta.entry(i).map_err(|e| format!("无法读取工作簿目录: {e}"))?;
+            (entry.name_raw(), entry.crc32(), entry.size()).hash(&mut hash);
+        }
+        Ok(hash.finish())
+    }
+
     /// Name of the main part (`word/document.xml`, `xl/workbook.xml`).
     pub fn main(&self) -> &str {
         &self.main

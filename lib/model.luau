@@ -8,6 +8,8 @@ export type Part = { file: string, label: string }
 export type Sheet = { name: string, state: string?, rows: number?, cols: number?, parts: { Part }, notes: { string }? }
 export type Meta = {
 	kind: string,
+	revision: string?,
+	readonlyReason: string?,
 	name: string?,
 	title: string?,
 	parts: { Part }?,

@@ -1,6 +1,6 @@
 [package]
 name = "office-preview"
-version = "0.4.1"
+version = "0.5.0"
 edition = "2021"
 publish = false
 description = "Previews Word documents and modern or legacy Excel workbooks in Tern"

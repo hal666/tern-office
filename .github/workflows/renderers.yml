@@ -7,6 +7,7 @@ on:
       - bin/windows/office-preview.exe
       - scripts/build.ps1
       - tests/check_output.py
+      - tests/check_edit.py
       - tests/fixtures/sample.docx
       - tests/fixtures/sample.xlsx
       - tests/fixtures/sample.xls
@@ -29,7 +30,11 @@ jobs:
           persist-credentials: false
       - name: Smoke-test the bundled Word and Excel renderer
         run: python tests/check_output.py tests/fixtures/sample.docx tests/fixtures/sample.xlsx tests/fixtures/sample.xls
+      - name: Check editing, file preservation and conflicts
+        run: python tests/check_edit.py
       - name: Build the bundled executable from locked sources
         run: .\scripts\build.ps1
       - name: Smoke-test the rebuilt Word and Excel renderer
         run: python tests/check_output.py tests/fixtures/sample.docx tests/fixtures/sample.xlsx tests/fixtures/sample.xls
+      - name: Check the rebuilt workbook writer
+        run: python tests/check_edit.py

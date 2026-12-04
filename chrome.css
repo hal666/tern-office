@@ -96,3 +96,53 @@
 [data-surface='plugin.office-preview.doc'] .op-l4 { padding-left: 44px; }
 [data-surface='plugin.office-preview.doc'] .op-l5 { padding-left: 56px; }
 [data-surface='plugin.office-preview.doc'] .op-l6 { padding-left: 68px; }
+
+[data-surface='plugin.office-preview.doc'] .op-edit-tools {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	padding: 3px 0;
+}
+
+[data-surface='plugin.office-preview.doc'] .op-edit-tools .sf-input {
+	flex: 1 1 14em;
+	min-width: 6em;
+}
+
+[data-surface='plugin.office-preview.doc'] .op-edit-status,
+[data-surface='plugin.office-preview.doc'] .op-edit-label {
+	font-size: 12px;
+	color: var(--t2);
+}
+
+[data-surface='plugin.office-preview.doc'] .op-dirty-value {
+	border-bottom: 2px dotted #217346;
+	min-width: 6px;
+	white-space: pre;
+}
+
+[data-surface='plugin.office-preview.doc'] .op-review-change {
+	display: grid;
+	grid-template-columns: minmax(5em, 1fr) minmax(2em, 2fr) auto minmax(2em, 2fr);
+	align-items: baseline;
+	gap: 8px;
+	border-bottom: 1px solid var(--l2);
+	padding: 4px 0;
+}
+
+[data-surface='plugin.office-preview.doc'] .op-review-address {
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+[data-surface='plugin.office-preview.doc'] .op-review-value {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	max-height: 5em;
+	overflow: auto;
+}
+
+[data-surface='plugin.office-preview.doc'] .op-review-arrow {
+	color: var(--t3);
+}

@@ -28,18 +28,30 @@ Click a file in Tern's Files panel, drop it onto a pane's split target, choose T
 | Excel | `.xlsx`, `.xlsm`, `.xltx`, `.xltm` | Multiple sheets, merged cells, number and date formats, frozen header rows, and images |
 | Excel 97–2003 | `.xls` (binary workbook) | Read worksheet cells without converting the file or running macros |
 
-Click a spreadsheet cell to select it, then use the arrow keys to move or `y` to copy its text. Unchanged documents reuse the renderer's disk cache.
+Click a spreadsheet cell to select it, use the arrow keys to move or `Ctrl+C` to copy. Unchanged documents reuse the renderer's disk cache.
+
+## Editing an `.xlsx` workbook
+
+Select an ordinary cell and type to replace it, or double-click / press `F2` to edit its raw value. `Enter` accepts and moves down; `Tab` accepts and moves right; `Shift` reverses the direction. `Esc` cancels the current input. `Delete` clears a cell. `Ctrl+Z` / `Ctrl+Y` undo or redo pending changes.
+
+Edits stay in the pane until you save. Review changes by sheet and address, with before/after values. `Ctrl+S` saves the original; `Ctrl+Shift+S` writes a new `.xlsx` without overwriting another file. A changed source is not overwritten. The plugin neither runs macros nor calculates formulas; reopen in WPS or Excel to recalculate dependent results.
+
+Light editing covers text and numeric values in the existing grid, not row/column insertion. Leading zeros are preserved; input such as `=1+2` never creates a formula. Formula cells, protected content and constructs that cannot be safely rewritten are read-only. Legacy `.xls`, macro workbooks and Word remain previews.
+
+The draft review interaction is inspired by [DSH × Univer Office](https://github.com/dream-num/dsh-univer-office). This native Tern implementation does not ship its code, Pro SDKs, license keys or services.
 
 ## Keys
+
+With an editable `.xlsx` cell selected, printable keys enter text. Use the pane controls to switch sheets or zoom; single-letter shortcuts below apply to previews.
 
 | Key | Action |
 | --- | --- |
 | `]` / `[` | Next / previous section |
-| `Tab` / `Shift+Tab` | Next / previous sheet |
+| `Tab` / `Shift+Tab` | Read-only previews: switch sheets; editing: move right / left |
 | `+` / `-` / `0` | Zoom in / out / reset (50%–200%) |
 | `o` | docx: toggle table of contents |
 | `h` | xlsx: toggle crosshair highlight |
-| `y` | Copy selected cell |
+| `Ctrl+C` | Copy selected cell |
 | `r` | Reload |
 
 ## Limitations

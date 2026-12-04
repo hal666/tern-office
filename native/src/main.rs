@@ -14,6 +14,7 @@
 mod color;
 mod css;
 mod docx;
+mod edit;
 mod media;
 mod node;
 mod out;
@@ -26,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 /// Bumped whenever the output for the same input changes, so stale caches are not reused.
-pub const RENDER_VERSION: u32 = 2;
+pub const RENDER_VERSION: u32 = 3;
 /// Cache entries kept; older ones are deleted after each fresh render.
 const CACHE_KEEP: usize = 24;
 
@@ -34,6 +35,18 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = match args.first().map(String::as_str) {
         Some("render") => cmd_render(&args[1..]),
+        Some(command @ ("inspect" | "save")) if args.len() == 2 => {
+            let path = Path::new(&args[1]);
+            let reply = if command == "inspect" {
+                request().and_then(|req| edit::inspect(path, req)).map(|text| json!({"ok": true, "text": text}))
+            } else {
+                request().and_then(|req| edit::save(path, req)).map(|()| json!({"ok": true}))
+            };
+            match reply {
+                Ok(value) => { println!("{value}"); 0 }
+                Err(error) => fail(&error),
+            }
+        }
         Some("css") => {
             print!("{}", css::stylesheet());
             0
@@ -43,7 +56,7 @@ fn main() {
             0
         }
         _ => {
-            eprintln!("usage: office-preview render <file> --cache <dir> | css | version");
+            eprintln!("usage: office-preview render <file> --cache <dir> | inspect <xlsx> | save <xlsx> | css | version");
             2
         }
     };
@@ -73,14 +86,18 @@ fn cmd_render(args: &[String]) -> i32 {
     }
 }
 
+fn request<T: serde::de::DeserializeOwned>() -> Result<T, String> {
+    serde_json::from_reader(std::io::stdin().lock()).map_err(|e| format!("编辑请求格式无效: {e}"))
+}
+
 fn fail(msg: &str) -> i32 {
     println!("{}", json!({ "ok": false, "error": msg }));
     1
 }
 
-/// Renders `file` into the cache (or finds it there) and returns the entry's directory and meta.
-pub fn render(file: &Path, cache: &Path) -> Result<(PathBuf, Value), String> {
-    let path = std::fs::canonicalize(file).map_err(|e| format!("无法打开 {}: {e}", file.display()))?;
+/// Use the ZIP directory's member checksums for editable workbooks: file size and
+/// mtime alone can match a different version copied over the original.
+fn source(path: &Path) -> Result<(String, Option<pkg::Package>), String> {
     let md = std::fs::metadata(&path).map_err(|e| format!("无法读取 {}: {e}", path.display()))?;
     if !md.is_file() {
         return Err(format!("{} 不是文件", path.display()));
@@ -91,10 +108,24 @@ pub fn render(file: &Path, cache: &Path) -> Result<(PathBuf, Value), String> {
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let key = format!(
-        "{:016x}",
-        fnv1a(format!("{}\0{}\0{}\0{}", path.display(), md.len(), mtime, RENDER_VERSION).as_bytes())
-    );
+    let stamp = fnv1a(format!("{}\0{}\0{}\0{}", path.display(), md.len(), mtime, RENDER_VERSION).as_bytes());
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("xlsx")) {
+        let package = pkg::Package::open(path)?;
+        Ok((format!("{:016x}", package.revision_stamp(stamp)?), Some(package)))
+    } else {
+        Ok((format!("{stamp:016x}"), None))
+    }
+}
+
+pub(crate) fn revision(file: &Path) -> Result<String, String> {
+    let path = std::fs::canonicalize(file).map_err(|e| format!("无法打开 {}: {e}", file.display()))?;
+    source(&path).map(|s| s.0)
+}
+
+/// Renders `file` into the cache (or finds it there) and returns the entry's directory and meta.
+pub fn render(file: &Path, cache: &Path) -> Result<(PathBuf, Value), String> {
+    let path = std::fs::canonicalize(file).map_err(|e| format!("无法打开 {}: {e}", file.display()))?;
+    let (key, package) = source(&path)?;
     let dir = cache.join(&key);
     let meta_path = dir.join("meta.json");
     if let Ok(text) = std::fs::read_to_string(&meta_path) {
@@ -111,7 +142,7 @@ pub fn render(file: &Path, cache: &Path) -> Result<(PathBuf, Value), String> {
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(tmp.join("img")).map_err(|e| format!("无法写入缓存: {e}"))?;
 
-    let result = render_into(&path, &tmp);
+    let result = render_into(&path, &tmp, package, &key);
     let meta = match result {
         Ok(meta) => meta,
         Err(e) => {
@@ -130,16 +161,26 @@ pub fn render(file: &Path, cache: &Path) -> Result<(PathBuf, Value), String> {
     Ok((dir, meta))
 }
 
-fn render_into(path: &Path, dir: &Path) -> Result<Value, String> {
+fn render_into(path: &Path, dir: &Path, package: Option<pkg::Package>, key: &str) -> Result<Value, String> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let mut out = out::Out::new(dir.to_path_buf());
     let mut meta = if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("xls")) {
         xlsx::render_xls(path, &mut out)?
     } else {
-        let mut package = pkg::Package::open(path)?;
+        let editing = package.is_some();
+        let mut package = match package { Some(p) => p, None => pkg::Package::open(path)? };
         match package.kind() {
             pkg::Kind::Docx => docx::render(&mut package, &mut out)?,
-            pkg::Kind::Xlsx => xlsx::render(&mut package, &mut out)?,
+            pkg::Kind::Xlsx => {
+                let mut meta = xlsx::render(&mut package, &mut out)?;
+                if editing {
+                    match edit::eligible(path) {
+                        Ok(()) => meta["revision"] = json!(key),
+                        Err(reason) => meta["readonlyReason"] = json!(reason),
+                    }
+                }
+                meta
+            }
         }
     };
     if let Value::Object(m) = &mut meta {

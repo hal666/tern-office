@@ -647,7 +647,7 @@ impl Plan {
                 // The cell.
                 o.push_str(r#",{"k":"el","p":{"tag":"div","class":""#);
                 o.push_str(cls.trim_start());
-                let _ = write!(o, r#"","key":"{}:{}","actions":{{"click":"c"}}"#, row_no, self.vcols[ci] + 1);
+                let _ = write!(o, r#"","key":"{}:{}","actions":{{"click":"c","dblclick":"edit-cell"}}"#, row_no, self.vcols[ci] + 1);
                 if !buf.is_empty() {
                     o.push_str(r#","text":""#);
                     push_text(o, &buf, xf.wrap);
@@ -945,7 +945,7 @@ mod tests {
         let expect = crate::node::Node::el("div")
             .class("w16")
             .prop("key", "1:1")
-            .prop("actions", click)
+            .prop("actions", serde_json::json!({"click": "c", "dblclick": "edit-cell"}))
             .text("a\"q\"\\b")
             .into_value();
         assert_eq!(*r[1][1], expect);

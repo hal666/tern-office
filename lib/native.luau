@@ -24,8 +24,9 @@ local function tail(text: string): string
 	return table.concat(out, "\n")
 end
 
--- A launch error is returned immediately; a started process reports its result through cb.
-function M.render(path: string, cb: (res: Rendered?, err: string?) -> ()): string?
+-- Direct argv only. Edit payloads go through stdin: no quoting, command-line length limit,
+-- scratch files, or cell contents exposed in Windows process listings.
+local function run(argv: {string}, payload: any?, cb: (reply: any?, err: string?) -> ()): string?
 	if not M.supported then
 		return "Office 预览仅支持 Windows x64 版 Tern。"
 	end
@@ -33,18 +34,19 @@ function M.render(path: string, cb: (res: Rendered?, err: string?) -> ()): strin
 	if not tern.fs.exists(bin) then
 		return "缺少插件自带的渲染器 bin/windows/office-preview.exe。请运行 tern plugin install github.com/hal666/tern-office-preview --force 重新安装。"
 	end
-	local argv = { bin, "render", path, "--cache", tern.plugin.data .. "\\cache" }
-	local spawned, spawn_err = pcall(tern.process.run, argv, { timeout_ms = RENDER_TIMEOUT_MS }, function(r: ProcessResult)
+	table.insert(argv, 1, bin)
+	local opts = { timeout_ms = RENDER_TIMEOUT_MS, stdin = if payload ~= nil then tern.json.encode(payload) else nil }
+	local spawned, spawn_err = pcall(tern.process.run, argv, opts, function(r: ProcessResult)
 		if r.timed_out then
-			cb(nil, "渲染超时（超过 5 分钟）")
+			cb(nil, "操作超时（超过 5 分钟）")
 			return
 		end
 		local ok, out = pcall(tern.json.decode, r.stdout)
 		if ok and type(out) == "table" then
-			if r.status == 0 and out.ok == true and type(out.dir) == "string" and type(out.meta) == "table" then
-				cb({ dir = out.dir, meta = out.meta }, nil)
+			if r.status == 0 and out.ok == true then
+				cb(out, nil)
 			else
-				cb(nil, if type(out.error) == "string" then out.error else "渲染失败")
+				cb(nil, if type(out.error) == "string" then out.error else "渲染器操作失败")
 			end
 			return
 		end
@@ -52,6 +54,34 @@ function M.render(path: string, cb: (res: Rendered?, err: string?) -> ()): strin
 		cb(nil, if msg ~= "" then msg else "渲染器异常退出（" .. tostring(r.status) .. "）")
 	end)
 	return if spawned then nil else "无法启动渲染器：" .. tostring(spawn_err)
+end
+
+function M.render(path: string, cb: (res: Rendered?, err: string?) -> ()): string?
+	return run({ "render", path, "--cache", tern.plugin.data .. "\\cache" }, nil, function(reply, err)
+		if reply and type(reply.dir) == "string" and type(reply.meta) == "table" then
+			cb({ dir = reply.dir, meta = reply.meta }, nil)
+		else
+			cb(nil, err or "渲染器未返回有效预览")
+		end
+	end)
+end
+
+function M.inspect(path: string, revision: string, sheet: string, row: number, col: number, cb: (string?, string?) -> ()): string?
+	return run({ "inspect", path }, { revision = revision, sheet = sheet, row = row, col = col }, function(reply, err)
+		if reply and type(reply.text) == "string" then
+			cb(reply.text, nil)
+		else
+			cb(nil, err or "无法取得单元格原值")
+		end
+	end)
+end
+
+function M.save(path: string, revision: string, destination: string?, changes: {any}, cb: (boolean, string?) -> ()): string?
+	return run({ "save", path }, {
+		revision = revision, destination = destination, changes = tern.json.array(changes),
+	}, function(reply, err)
+		cb(reply ~= nil, err)
+	end)
 end
 
 -- A part file: `{node, images = {{file, mime}}}`.
