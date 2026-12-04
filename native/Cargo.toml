@@ -1,6 +1,6 @@
 [package]
 name = "office-preview"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 publish = false
 description = "Renders .docx / .xlsx into Tern view trees for the office-preview plugin"
