@@ -16,8 +16,7 @@ export type Index = {
 	cols: { number }, -- Excel column numbers in display order
 	row_at: { [number]: number }, -- row number → display index
 	col_at: { [number]: number },
-	cells: { Cell },
-	at: { [string]: Cell }, -- "r:c" → the cell covering it
+	at: { [number]: { [number]: Cell } }, -- visible Excel row → column → covering cell
 	col_head: { [number]: { [string]: any } },
 	row_head: { [number]: { [string]: any } },
 	marked: { [{ [string]: any }]: string | false }, -- marked node → its class before marking
@@ -56,7 +55,6 @@ function M.index(root: { [string]: any }): Index?
 		cols = {},
 		row_at = {},
 		col_at = {},
-		cells = {},
 		at = {},
 		col_head = {},
 		row_head = {},
@@ -78,6 +76,7 @@ function M.index(root: { [string]: any }): Index?
 					table.insert(ix.rows, n)
 					ix.row_at[n] = #ix.rows
 					ix.row_head[n] = child
+					ix.at[n] = {}
 				end
 			end
 		end
@@ -95,13 +94,13 @@ function M.index(root: { [string]: any }): Index?
 		local end_i = math.min(ri + rs - 1, #ix.rows)
 		local end_j = math.min(ci + cs - 1, #ix.cols)
 		local cell: Cell = { node = child, r = r, c = c, r2 = ix.rows[end_i], c2 = ix.cols[end_j] }
-		table.insert(ix.cells, cell)
 		if rs == 1 and cs == 1 then
-			ix.at[key] = cell
+			ix.at[r][c] = cell
 		else
 			for i = ri, end_i do
+				local line = ix.at[ix.rows[i]]
 				for j = ci, end_j do
-					ix.at[ix.rows[i] .. ":" .. ix.cols[j]] = cell
+					line[ix.cols[j]] = cell
 				end
 			end
 		end
@@ -132,15 +131,15 @@ end
 
 -- The cell covering Excel position (r, c) in this part.
 function M.cell(ix: Index, r: number, c: number): Cell?
-	return ix.at[r .. ":" .. c]
+	local row = ix.at[r]
+	return if row then row[c] else nil
 end
 
 local function add(ix: Index, node: { [string]: any }, class: string)
+	if ix.marked[node] ~= nil then return end -- the same merge can intersect several marked lines
 	local p = node.p or {}
 	node.p = p
-	if ix.marked[node] == nil then
-		ix.marked[node] = p.class or false
-	end
+	ix.marked[node] = p.class or false
 	p.class = if p.class and p.class ~= "" then p.class .. " " .. class else class
 end
 
@@ -152,29 +151,19 @@ function M.clear(ix: Index)
 	table.clear(ix.marked)
 end
 
-local function overlaps(a1: number, a2: number, b1: number, b2: number): boolean
-	return a1 <= b2 and b1 <= a2
-end
-
 -- Marks the view for `sel`, with the crosshair over the active cell when `cross` is on.
 function M.mark(ix: Index, sel: Sel?, cross: boolean)
 	M.clear(ix)
 	if sel == nil then
 		return
 	end
-	local row_ix = function(r: number): number
-		return ix.row_at[r] or 0
-	end
-	local col_ix = function(c: number): number
-		return ix.col_at[c] or 0
-	end
 	if sel.kind == "cell" then
 		local active = M.cell(ix, sel.r, sel.c)
 		if active == nil then
 			return
 		end
-		local r1, r2 = row_ix(active.r), row_ix(active.r2)
-		local c1, c2 = col_ix(active.c), col_ix(active.c2)
+		local r1, r2 = ix.row_at[active.r], ix.row_at[active.r2]
+		local c1, c2 = ix.col_at[active.c], ix.col_at[active.c2]
 		add(ix, active.node, "sel")
 		for i = r1, r2 do
 			local h = ix.row_head[ix.rows[i]]
@@ -189,37 +178,33 @@ function M.mark(ix: Index, sel: Sel?, cross: boolean)
 			end
 		end
 		if cross then
-			for _, cell in ix.cells do
-				if cell ~= active then
-					local in_rows = overlaps(row_ix(cell.r), row_ix(cell.r2), r1, r2)
-					local in_cols = overlaps(col_ix(cell.c), col_ix(cell.c2), c1, c2)
-					if in_rows or in_cols then
-						add(ix, cell.node, "hl")
+			for i, r in ix.rows do
+				local row = ix.at[r]
+				if i >= r1 and i <= r2 then
+					for _, cell in row do add(ix, cell.node, "hl") end
+				else
+					for j = c1, c2 do
+						local cell = row[ix.cols[j]]
+						if cell then add(ix, cell.node, "hl") end
 					end
 				end
 			end
 		end
 	elseif sel.kind == "row" then
-		local i = row_ix(sel.r)
 		local h = ix.row_head[sel.r]
 		if h then
 			add(ix, h, "hh")
 		end
-		for _, cell in ix.cells do
-			if overlaps(row_ix(cell.r), row_ix(cell.r2), i, i) then
-				add(ix, cell.node, "sl")
-			end
-		end
+		local row = ix.at[sel.r]
+		if row then for _, cell in row do add(ix, cell.node, "sl") end end
 	elseif sel.kind == "col" then
-		local j = col_ix(sel.c)
 		local h = ix.col_head[sel.c]
 		if h then
 			add(ix, h, "hh")
 		end
-		for _, cell in ix.cells do
-			if overlaps(col_ix(cell.c), col_ix(cell.c2), j, j) then
-				add(ix, cell.node, "sl")
-			end
+		for _, row in ix.at do
+			local cell = row[sel.c]
+			if cell then add(ix, cell.node, "sl") end
 		end
 	end
 end

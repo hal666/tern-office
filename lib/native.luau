@@ -101,9 +101,10 @@ function M.save_word(path: string, revision: string, destination: string?, chang
 end
 
 -- A part file: `{node, images = {{file, mime}}}`.
-function M.read_part(dir: string, file: string): ({ [string]: any }, { { file: string, mime: string } })
-	local v = tern.json.decode(tern.fs.read(dir .. "\\" .. file .. ".json"))
-	return v.node, v.images or {}
+function M.read_part(dir: string, file: string): ({ [string]: any }, { { file: string, mime: string } }, number)
+	local bytes = tern.fs.read(dir .. "\\" .. file .. ".json")
+	local v = tern.json.decode(bytes)
+	return v.node, v.images or {}, #bytes
 end
 
 return M

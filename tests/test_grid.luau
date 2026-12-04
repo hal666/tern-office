@@ -82,6 +82,12 @@ do
 	assert(has(grid.cell(ix, 5, 2).node, "hl"), "same column tinted")
 	assert(not has(grid.cell(ix, 4, 1).node, "hl"), "other cells untouched")
 	eq(grid.cell(ix, 2, 1).node.p.class, "w16 hl", "one mark per class, appended once")
+	grid.mark(ix, { kind = "cell", r = 1, c = 3 }, true)
+	eq(b2.node.p.class, "w16 gr2 hl", "a merged neighbour reached twice is tinted once")
+	eq(grid.cell(ix, 1, 1).node.p.class, "w48 gs3 sel", "active merge is never also tinted")
+
+	grid.mark(ix, { kind = "row", r = 3, c = 0 }, true)
+	eq(b2.node.p.class, "w16 gr2 sl", "selecting a row inside a merge marks its anchor")
 
 	grid.mark(ix, { kind = "col", r = 0, c = 3 }, true)
 	assert(not has(b2.node, "sel"), "previous marks cleared")
@@ -114,7 +120,7 @@ do
 	local env = fake.new()
 	__fresh(env)
 	local function grid_cell(st: any, r: number, c: number): any
-		return require("../lib/grid").cell(st.grid, r, c).node
+		return require("../lib/grid").cell(st.visible.grid, r, c).node
 	end
 	env.files[env.tern.plugin.data .. "\\cache\\k\\s0-0.json"] = part(1, 5)
 	env.files[env.tern.plugin.data .. "\\cache\\k\\s0-1.json"] = part(6, 5)
@@ -134,7 +140,7 @@ do
 	eq(st.phase, "ready", "rendered")
 	eq(st.cross, false, "crosshair off by default")
 
-	def.event(st, { ev = "action", id = "main.s1-s0-0.0.2:2", act = "c" }, cx)
+	def.event(st, { ev = "action", id = "main." .. st.node_key .. ".0.2:2", act = "c" }, cx)
 	eq(st.sel.r * 10 + st.sel.c, 22, "click selects")
 	local v = def.view(st, cx)
 	local info = nil
@@ -154,7 +160,7 @@ do
 	eq(st2.cross, true, "new blocks start with the remembered switch")
 
 	-- Down past the last row continues in the next part, same column.
-	def.event(st, { ev = "action", id = "main.s1-s0-0.0.5:2", act = "c" }, cx)
+	def.event(st, { ev = "action", id = "main." .. st.node_key .. ".0.5:2", act = "c" }, cx)
 	eq(def.key(st, { name = "down" }, cx), true, "down at the edge")
 	eq(st.part, 2, "next part")
 	eq(st.sel.r * 10 + st.sel.c, 61, "B6 is inside the A6:C6 merge, which gets selected")

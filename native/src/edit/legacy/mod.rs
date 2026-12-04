@@ -59,8 +59,7 @@ pub(crate) fn modernize(path:&Path,dest:&Path) -> Res<()> {
 }
 pub(super) fn inspect_word(path:&Path, r:super::word::Inspect) -> Res<String> {
     let f=transaction::source(path,"doc")?; limit(&f)?; check_revision(path,&r.revision)?;
-    let mut doc=word::load(&f)?;
-    Ok(std::mem::take(&mut doc.paras.get_mut(r.paragraph).ok_or(INVALID)?.text))
+    word::inspect(&f,r.paragraph)
 }
 pub(super) fn save_word(path:&Path,r:super::word::Save) -> Res<()> {
     len_ok(r.changes.len(),r.changes.iter().map(|c|c.text.len()).sum(),r.destination.is_some())?;

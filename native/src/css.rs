@@ -350,7 +350,7 @@ pub fn stylesheet() -> String {
     }
     for z in ZOOMS {
         if z != 100 {
-            let _ = writeln!(s, "{o}z{z}{{zoom:{}}}", fmt(z as f64 / 100.0));
+            let _ = writeln!(s, ".opv.z{z}{{zoom:{}}}", fmt(z as f64 / 100.0));
         }
     }
     s.push_str(UTIL);

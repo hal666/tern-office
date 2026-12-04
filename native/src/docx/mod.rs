@@ -58,6 +58,8 @@ pub struct NoteRef {
 pub struct OutlineItem {
     pub text: String,
     pub level: u8,
+    pub key: String,
+    /// Output node index within its body child, translated to a body block index after break collapse.
     pub block: usize,
 }
 
@@ -120,13 +122,9 @@ pub struct Ctx<'a> {
     pub fields: Vec<Field>,
     pub notes: Vec<NoteRef>,
     pub outline: Vec<OutlineItem>,
-    /// Index of the top-level block being produced (for the outline's part lookup).
-    pub block: usize,
     pub outline_on: bool,
     /// Main-story offsets covered by protected OOXML ranges; None outside an editable story.
     pub blocked_edits: Option<std::collections::HashSet<usize>>,
-    /// Heading level (1–9) of the paragraph last produced at top level, 0 if none.
-    pub heading: u8,
     /// Width available to content, px.
     pub avail: f64,
     pub tbl: Option<Rc<TblLayer>>,
@@ -299,10 +297,8 @@ pub fn render(pkg: &mut Package, out: &mut Out, source: Option<(&std::path::Path
         fields: Vec::new(),
         notes: Vec::new(),
         outline: Vec::new(),
-        block: 0,
         outline_on: true,
         blocked_edits,
-        heading: 0,
         avail: first_geom.content_width(),
         tbl: None,
         depth: 0,
@@ -318,20 +314,22 @@ pub fn render(pkg: &mut Package, out: &mut Out, source: Option<(&std::path::Path
             continue;
         }
         cx.avail = sections[sec.min(sections.len() - 1)].geom.content_width();
-        cx.block = blocks.len();
-        cx.heading = 0;
+        let first_heading = cx.outline.len();
         let mut nodes = Vec::new();
         cx.block_child(c, &mut nodes);
-        let mut heading = std::mem::take(&mut cx.heading);
-        for node in nodes {
+        let mut headings = cx.outline[first_heading..].iter_mut().peekable();
+        for (i, node) in nodes.into_iter().enumerate() {
             let brk = node.props.get("class").and_then(|c| c.as_str()) == Some("pbr");
-            let h = if brk { 0 } else { std::mem::take(&mut heading) };
             // Collapse consecutive breaks.
             if brk && blocks.last().is_none_or(|b| b.brk) {
                 continue;
             }
+            let heading = headings.next_if(|o| o.block == i).map_or(0, |o| {
+                o.block = blocks.len();
+                o.level
+            });
             let weight = node.weight();
-            blocks.push(Block { node, weight, brk, heading: h, sec });
+            blocks.push(Block { node, weight, brk, heading, sec });
         }
         if is(c, "w", "p") && child(c, "w", "pPr").and_then(|pp| child(pp, "w", "sectPr")).is_some() {
             sec += 1;
@@ -377,12 +375,6 @@ pub fn render(pkg: &mut Package, out: &mut Out, source: Option<(&std::path::Path
 
     let pieces: Vec<Piece> = all.iter().map(|b| Piece { weight: b.weight, brk: b.brk, heading: b.heading }).collect();
     let ranges = split(&pieces, PART_BUDGET);
-    let mut block_part = vec![0usize; all.len()];
-    for (pi, (s, e)) in ranges.iter().enumerate() {
-        for slot in &mut block_part[*s..*e] {
-            *slot = pi;
-        }
-    }
 
     // Assemble the parts.
     let mut slots: Vec<Option<Block>> = all.into_iter().map(Some).collect();
@@ -438,7 +430,10 @@ pub fn render(pkg: &mut Package, out: &mut Out, source: Option<(&std::path::Path
         .outline
         .iter()
         .take(3000)
-        .map(|o| json!({ "text": o.text, "level": o.level, "part": block_part.get(o.block + hdr_n).copied().unwrap_or(0) }))
+        .map(|o| {
+            let part = ranges.partition_point(|&(_, end)| end <= hdr_n + o.block);
+            json!({ "text": o.text, "level": o.level, "part": part, "key": o.key })
+        })
         .collect();
 
     let mut notes: Vec<String> = Vec::new();

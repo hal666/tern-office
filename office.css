@@ -5113,16 +5113,16 @@
 .opv .gr498{grid-row:span 498;height:auto}
 .opv .gr499{grid-row:span 499;height:auto}
 .opv .gr500{grid-row:span 500;height:auto}
-.opv .z50{zoom:0.5}
-.opv .z67{zoom:0.67}
-.opv .z75{zoom:0.75}
-.opv .z80{zoom:0.8}
-.opv .z90{zoom:0.9}
-.opv .z110{zoom:1.1}
-.opv .z125{zoom:1.25}
-.opv .z150{zoom:1.5}
-.opv .z175{zoom:1.75}
-.opv .z200{zoom:2}
+.opv.z50{zoom:0.5}
+.opv.z67{zoom:0.67}
+.opv.z75{zoom:0.75}
+.opv.z80{zoom:0.8}
+.opv.z90{zoom:0.9}
+.opv.z110{zoom:1.1}
+.opv.z125{zoom:1.25}
+.opv.z150{zoom:1.5}
+.opv.z175{zoom:1.75}
+.opv.z200{zoom:2}
 .opv .b{font-weight:bold}
 .opv .nb{font-weight:normal}
 .opv .i{font-style:italic}

@@ -2,7 +2,7 @@ use super::{ioerr, opc, Res, BIG, INVALID, WORD_COPY};
 use crate::{node::Node,out::Out};
 use encoding_rs::{Encoding, UTF_8, UTF_16BE, UTF_16LE, GBK};
 use serde_json::{json, Value};
-use std::{collections::HashMap, fs::File, io::{Read, Seek, SeekFrom, Write}, ops::Range};
+use std::{borrow::Cow, collections::HashMap, fs::File, io::{Read, Seek, SeekFrom, Write}, ops::Range};
 
 pub(super) type Cell = (usize,usize,usize);
 pub(super) struct Para { pub text:String, pub cell:Option<Cell>, spans:Vec<Range<usize>> }
@@ -11,30 +11,49 @@ pub(super) struct Doc { pub paras:Vec<Para>, html:Option<Html> }
 const OLE: &[u8]=b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1";
 const LIMIT: usize=32*1024*1024;
 
-pub(super) fn load(mut f:&File)->Res<Doc> {
+// None denotes an OLE file, with the handle rewound for the binary reader.
+fn html_bytes(mut f:&File)->Res<Option<Vec<u8>>> {
     f.seek(SeekFrom::Start(0)).map_err(ioerr)?;
     let mut magic=[0;8]; let n=f.read(&mut magic).map_err(ioerr)?;
     f.seek(SeekFrom::Start(0)).map_err(ioerr)?;
-    if &magic[..n]==OLE {return binary(f);}
+    if &magic[..n]==OLE {return Ok(None);}
     if f.metadata().map_err(ioerr)?.len()>LIMIT as u64 {return Err(BIG.into());}
     let mut bytes=Vec::new(); f.read_to_end(&mut bytes).map_err(ioerr)?;
-    let (enc,bom)=Encoding::for_bom(&bytes).unwrap_or_else(||{
+    Ok(Some(bytes))
+}
+fn decode_html(bytes:&[u8])->Res<(Cow<'_,str>, &'static Encoding, usize)> {
+    let (enc,bom)=Encoding::for_bom(bytes).unwrap_or_else(||{
         let prefix=String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]).to_ascii_lowercase();
         let label=prefix.split_once("charset=").and_then(|(_,s)|s.trim_start_matches(['\'', '"']).split(|c:char|!c.is_ascii_alphanumeric() && c!='-' && c!='_').next()).and_then(|s|Encoding::for_label(s.as_bytes()));
-        (label.unwrap_or_else(||if std::str::from_utf8(&bytes).is_ok(){UTF_8}else{GBK}),0)
+        (label.unwrap_or_else(||if std::str::from_utf8(bytes).is_ok(){UTF_8}else{GBK}),0)
     });
-    let source=enc.decode_without_bom_handling_and_without_replacement(&bytes[bom..]).ok_or("无法无损解码此 .doc 文件")?.into_owned();
+    let source=enc.decode_without_bom_handling_and_without_replacement(&bytes[bom..]).ok_or("无法无损解码此 .doc 文件")?;
     let pre=source.trim_start();
     if !pre.starts_with('<') {return Err("不是支持的 Word 97–2003 或 HTML 格式 .doc 文档".into());}
-    let (paras,safe)=html(&source)?;
+    Ok((source,enc,bom))
+}
+pub(super) fn load(f:&File)->Res<Doc> {
+    let Some(bytes)=html_bytes(f)? else {return binary(f);};
+    let (source,enc,bom)=decode_html(&bytes)?;
+    let (paras,safe)=html(&source,None)?;
     // Some legacy encodings have multiple byte representations for the same character.
     // Prove the retained source round-trips, or offer only modern Save As.
     let safe=safe && (enc==UTF_8 || enc==UTF_16BE || enc==UTF_16LE || {let (b,_,err)=enc.encode(&source); !err && &*b==&bytes[bom..]});
-    Ok(Doc {paras,html:Some(Html {source,encoding:enc,bom,safe})})
+    Ok(Doc {paras,html:Some(Html {source:source.into_owned(),encoding:enc,bom,safe})})
+}
+pub(super) fn inspect(f:&File,index:usize)->Res<String> {
+    let para=if let Some(bytes)=html_bytes(f)? {
+        let (source,_,_)=decode_html(&bytes)?;
+        html(&source,Some(index))?.0.pop()
+    } else {
+        binary(f)?.paras.into_iter().nth(index)
+    };
+    para.map(|p|p.text).ok_or_else(||INVALID.into())
 }
 
-fn visible(raw:&str)->String {
-    let mut out=String::new(); let mut rest=raw;
+fn visible(raw:&str)->Cow<'_,str> {
+    if !raw.contains('&') {return Cow::Borrowed(raw);}
+    let mut out=String::with_capacity(raw.len()); let mut rest=raw;
     while let Some((prefix,tail))=rest.split_once('&') {
         out.push_str(prefix);
         if let Some(i)=tail.bytes().take(20).position(|b|b==b';') {
@@ -44,7 +63,7 @@ fn visible(raw:&str)->String {
         }
         out.push('&');rest=tail;
     }
-    out.push_str(rest);out
+    out.push_str(rest);Cow::Owned(out)
 }
 fn tag_end(s:&str)->Option<usize> {
     let mut q=0; for (i,b) in s.bytes().enumerate(){if q!=0 {if q==b {q=0;}}else if matches!(b,b'\''|b'"'){q=b;}else if b==b'>' {return Some(i);}} None
@@ -63,9 +82,16 @@ fn inert_attrs(mut attrs:&str,tag:&str)->bool {
     }
     true
 }
-fn html(s:&str)->Res<(Vec<Para>,bool)> {
-    let mut paras=Vec::new(); let mut pos=0; let mut safe=true; let mut recognized=false;
-    let mut stack:Vec<String>=Vec::new(); let mut hidden:Vec<String>=Vec::new();
+// Inspect still validates the entire source, including text and size/depth limits
+// after the requested paragraph. Only an entire-document load needs patch spans,
+// table coordinates and the proof that in-place writes are safe.
+fn html(s:&str,only:Option<usize>)->Res<(Vec<Para>,bool)> {
+    let mut paras=Vec::new(); let mut pos=0; let mut safe=only.is_none(); let mut recognized=false;
+    let wants=|i:usize| only.is_none_or(|target|target==i);
+    let mut count=0;
+    let mut finish=|p:Para,n:&mut usize| {if wants(*n) {paras.push(p);} *n+=1;};
+    let mut stack:Vec<&str>=Vec::new(); let mut hidden:Vec<&str>=Vec::new();
+    let mut folded=String::new();
     let(mut table,mut row,mut col)=(0,0,0); let mut cell=None;
     let mut pending=None::<Para>;
     let mut opened=None;
@@ -76,7 +102,8 @@ fn html(s:&str)->Res<(Vec<Para>,bool)> {
             text_nodes+=1; if text_nodes>500_000 {return Err(BIG.into());}
             let text=visible(&s[pos..start]); if !opc::valid(&text) {return Err(INVALID.into());}
             let p=pending.get_or_insert_with(||Para{text:String::new(),cell,spans:Vec::new()});
-            p.text.push_str(&text);p.spans.push(pos..start);
+            if wants(count) {p.text.push_str(&text);}
+            if only.is_none() {p.spans.push(pos..start);}
         }
         if start==s.len(){break;}
         if s[start..].starts_with("<!--") {
@@ -87,11 +114,14 @@ fn html(s:&str)->Res<(Vec<Para>,bool)> {
         let end=tag_end(&s[start+1..]).ok_or(INVALID)?+start+1; pos=end+1;
         let raw=s[start+1..end].trim(); let closing=raw.starts_with('/'); let empty=raw.ends_with('/');
         let raw=raw.trim_start_matches('/').trim_end_matches('/').trim_end(); let n=raw.find(char::is_whitespace).unwrap_or(raw.len());
-        let tag=raw[..n].to_ascii_lowercase(); let tag=tag.as_str();
+        let original=&raw[..n];
+        let tag=if original.bytes().any(|b|b.is_ascii_uppercase()) {
+            folded.clear();folded.push_str(original);folded.make_ascii_lowercase();folded.as_str()
+        } else {original};
         if tag=="!doctype" {safe &= raw.eq_ignore_ascii_case("!doctype html");continue;}
         let hide=matches!(tag,"head"|"script"|"style"|"iframe"|"frame"|"object"|"applet"|"svg"|"math"|"textarea"|"template"|"noscript"|"xml"|"title"|"audio"|"video") || tag.contains(':');
         let void=matches!(tag,"br"|"hr"|"meta"|"img"|"link"|"input"|"base"|"embed"|"source"|"wbr"|"frame"|"col");
-        safe &= matches!(tag,"html"|"head"|"body"|"title"|"meta"|"p"|"div"|"span"|"b"|"i"|"em"|"strong"|"u"|"br"|"hr"|"h1"|"h2"|"h3"|"h4"|"h5"|"h6"|"table"|"thead"|"tbody"|"tfoot"|"tr"|"td"|"th"|"ul"|"ol"|"li"|"pre"|"blockquote") && inert_attrs(&raw[n..],tag);
+        safe = safe && matches!(tag,"html"|"head"|"body"|"title"|"meta"|"p"|"div"|"span"|"b"|"i"|"em"|"strong"|"u"|"br"|"hr"|"h1"|"h2"|"h3"|"h4"|"h5"|"h6"|"table"|"thead"|"tbody"|"tfoot"|"tr"|"td"|"th"|"ul"|"ol"|"li"|"pre"|"blockquote") && inert_attrs(&raw[n..],tag);
         if matches!(tag,"html"|"body"|"p"|"div"|"table") {recognized=true;}
         if !closing && matches!(tag,"script"|"style"|"textarea"|"iframe"|"title") {
             // HTML raw text may contain '<', quotes or '>'. Skip it as a single region;
@@ -104,24 +134,24 @@ fn html(s:&str)->Res<(Vec<Para>,bool)> {
             }).unwrap_or(s.len());
             continue;
         }
-        if hide && !void { if closing {if hidden.last().is_some_and(|t|t==tag){hidden.pop();}} else if !empty {if hidden.len()>=128{return Err(BIG.into());} hidden.push(tag.into());} }
-        if !void && !empty && !tag.starts_with(['!','?']) {if closing {if stack.last().is_some_and(|t|t==tag){stack.pop();}else{safe=false;}} else {if stack.len()>=128 {return Err(BIG.into());} stack.push(tag.into());}}
+        if hide && !void { if closing {if hidden.last().is_some_and(|t|t.eq_ignore_ascii_case(original)){hidden.pop();}} else if !empty {if hidden.len()>=128{return Err(BIG.into());} hidden.push(original);} }
+        if !void && !empty && !tag.starts_with(['!','?']) {if closing {if stack.last().is_some_and(|t|t.eq_ignore_ascii_case(original)){stack.pop();}else{safe=false;}} else {if stack.len()>=128 {return Err(BIG.into());} stack.push(original);}}
         if hidden.is_empty() && matches!(tag,"p"|"div"|"br"|"hr"|"table"|"tr"|"td"|"th"|"li"|"pre"|"h1"|"h2"|"h3"|"h4"|"h5"|"h6") {
-            if let Some(p)=pending.take(){paras.push(p);}
-            if tag=="p" {
-                if closing && opened==Some(paras.len()) {paras.push(Para{text:String::new(),cell,spans:vec![start..start]});}
-                opened=if closing || empty {None}else{Some(paras.len())};
-            } else if matches!(tag,"td"|"th") {
-                // A single empty table cell is also a useful editable text target.
-                if closing && opened==Some(paras.len()) {paras.push(Para{text:String::new(),cell,spans:vec![start..start]});}
-                opened=if closing {None}else{Some(paras.len())};
+            if let Some(p)=pending.take(){finish(p,&mut count);}
+            if matches!(tag,"p"|"td"|"th") {
+                // An empty paragraph or cell is also an editable text target.
+                if closing && opened==Some(count) {
+                    let spans=if only.is_none() {vec![start..start]} else {Vec::new()};
+                    finish(Para{text:String::new(),cell,spans},&mut count);
+                }
+                opened=if closing || tag=="p" && empty {None}else{Some(count)};
             }
-            if paras.len()>200_000 {return Err(BIG.into());}
+            if count>200_000 {return Err(BIG.into());}
         }
-        if hidden.is_empty() {match (closing,tag){(false,"table")=>{table+=1;row=0;col=0;cell=None;},(false,"tr")=>{row+=1;col=0;cell=None;},(false,"td"|"th")=>{col+=1;cell=Some((table,row,col));},(true,"td"|"th"|"tr"|"table")=>cell=None,_=>()}}
+        if only.is_none() && hidden.is_empty() {match (closing,tag){(false,"table")=>{table+=1;row=0;col=0;cell=None;},(false,"tr")=>{row+=1;col=0;cell=None;},(false,"td"|"th")=>{col+=1;cell=Some((table,row,col));},(true,"td"|"th"|"tr"|"table")=>cell=None,_=>()}}
     }
-    if let Some(p)=pending {paras.push(p);}
-    if !recognized || paras.is_empty() {return Err("未找到可提取的 Word/HTML 正文".into());}
+    if let Some(p)=pending {finish(p,&mut count);}
+    if !recognized || count==0 {return Err("未找到可提取的 Word/HTML 正文".into());}
     Ok((paras,safe && stack.is_empty() && hidden.is_empty()))
 }
 
@@ -175,7 +205,7 @@ impl Doc {
         for (pi,chunk) in self.paras.chunks(500).enumerate(){
             let mut pg=Node::el("div").class("pg");let mut table=None::<(usize,Node)>;let mut row=None::<(usize,Node)>;let mut cell=None::<(usize,Node)>;
             for (j,p) in chunk.iter().enumerate(){
-                let n=Node::el("p").prop("key",format!("wp{}",pi*500+j)).prop("actions",json!({"click":"word-select"})).child(Node::el("span").text(&p.text));
+                let n=Node::el("p").prop("key",format!("wp{}",pi*500+j)).prop("actions",json!({"click":"word-select","dblclick":"word-edit"})).child(Node::el("span").text(&p.text));
                 let new=p.cell;
                 let same_table=table.as_ref().is_some_and(|(id,_)|new.is_some_and(|v|v.0==*id));let same_row=same_table && row.as_ref().is_some_and(|(id,_)|new.unwrap().1==*id);
                 if !same_row || cell.as_ref().is_some_and(|(id,_)|new.unwrap().2!=*id) {if let Some((_,v))=cell.take(){row.as_mut().unwrap().1.push(v);}}

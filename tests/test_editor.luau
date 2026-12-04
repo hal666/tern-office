@@ -75,11 +75,42 @@ local function book(path)
 	function b.sheet(i) b.event({ ev = "select", id = "dock.0.tabs", item = tostring(i) }) end
 	function b.view() return def.view(b.st, cx) end
 	function b.input() return find(b.view().dock, function(n) return n.k == "input" end) end
-	function b.visible(r, c) return require("../lib/grid").text(require("../lib/grid").cell(b.st.grid, r, c)) end
+	function b.visible(r, c) return require("../lib/grid").text(require("../lib/grid").cell(b.st.visible.grid, r, c)) end
 	function b.sel() return b.st.sel.r .. ":" .. b.st.sel.c end
 	function b.type_cell(r, c, text) b.cell(r, c); b.key("paste", text); env.drain(); b.action("apply") end
 	b.drain, b.cx, b.env = env.drain, cx, env
 	b.open(); return b
+end
+
+-- Geometry belongs to one sheet of this pane, not to a part or a cell edit.
+do
+	local b = book()
+	local function id(key) return "main." .. b.st.node_key .. ".0." .. key .. ".size" end
+	local function drag(hit, fraction)
+		b.event({ ev = "change", id = hit, value = { fraction, 1 - fraction } })
+	end
+	local function width(r)
+		local class = b.st.visible.grid.at[r][1].node.p.class or ""
+		return string.match(" " .. class .. " ", " (w%d+) ")
+	end
+	local original = width(1)
+	b.action("next"); drag(id("h1"), 0.25)
+	local resized = width(6)
+	assert(resized and resized ~= original, "resizing a column changes the body cells")
+	b.action("prev"); eq(width(1), resized, "previous cached part uses the new column width")
+	local hit = id("r2")
+	b.cell(2, 2, "edit-cell"); b.drain()
+	drag(hit, 0.2)
+	eq(b.input().p.text, "原2:2", "dragging a row leaves the in-progress edit intact")
+	b.key("escape"); eq(b.snapshot().journal, nil, "resizing alone creates no file edits")
+	b.sheet(2); eq(width(1), original, "same column on another sheet is unaffected")
+	b.open(b.snapshot()); b.sheet(1); eq(width(1), resized, "viewport layout survives pane restore")
+	b.type_cell(1, 1, "25"); b.key("s", nil, true); b.drain()
+	eq(width(1), resized, "saving a cell does not discard the preview layout")
+	eq(#b.save[1].changes, 1, "layout is not written as workbook content")
+	local old = id("h1")
+	b.revision = "replaced"; b.action("reload"); b.drain()
+	drag(old, 0.5); eq(width(1), original, "replacement rejects stale layout and late drag")
 end
 
 -- Double click inspects the source rather than the formatted display. SDK cursor/edits are UTF-16;
@@ -129,6 +160,19 @@ do
 	eq(b.env.toasts[#b.env.toasts].sub, b.refuse, "actionable backend reason")
 end
 
+-- A1 exists on both tabs. Undo/redo and discard on the other tab must update
+-- only the right part, including the original formatted text on a cache hit.
+do
+	local b = book()
+	b.type_cell(1, 1, "百分比修订"); b.sheet(2)
+	b.action("undo"); eq(b.visible(1, 1), "50%", "undo leaves identically addressed cell on this sheet alone")
+	b.sheet(1); eq(b.visible(1, 1), "50%", "return after offscreen undo restores formatted value")
+	b.sheet(2); b.action("redo"); b.sheet(1)
+	eq(b.visible(1, 1), "百分比修订", "return after offscreen redo shows staged value")
+	b.sheet(2); b.action("review"); b.action("review-discard"); b.action("review-confirm-discard")
+	b.sheet(1); eq(b.visible(1, 1), "50%", "offscreen discard restores formatted value")
+end
+
 -- Multiple parts/sheets and a fresh block restored from serialized state. The review shows real
 -- addresses and raw old values, never a giant all-changes tree. Cancelling discard keeps all edits.
 do
@@ -157,6 +201,24 @@ do
 	eq(b.visible(6,1), "原6:1", "confirmed discard unmarks currently visible part")
 	b.sheet(2); eq(b.visible(1,1), "50%", "discard includes other sheets")
 	eq(b.snapshot().journal, nil, "no dirty journal restored after discard"); eq(#b.save, 0, "discard never calls writer")
+end
+
+-- A pre-refactor pane can be clean yet still have a redoable edit. Reopening and
+-- serializing it again must preserve the target, history and source revision.
+do
+	local b = book(COPY)
+	local change = { sheet = "报价（元）", row = 6, col = 1, original = "原6:1", text = "已复核" }
+	b.open({
+		path = SOURCE, sheet = 1, part = 2, zoom = 125, outline = false,
+		journal = { revision = "original", entries = {}, count = 0, undo = {}, redo = { { change = change, before = change.original } } },
+	})
+	eq(b.visible(6, 1), change.original, "restore does not reapply an undone edit")
+	b.open(b.snapshot())
+	b.key("y", nil, true)
+	eq(b.visible(6, 1), change.text, "redo survives the old pane format and a second reopen")
+	b.key("s", nil, true); b.drain()
+	eq(b.renders[#b.renders], SOURCE, "save stays bound to the restored file, not the launcher argument")
+	eq(b.save[1].revision, "original", "restored edit uses its original revision")
 end
 
 -- Save and Save As are explicit. Failure keeps changes (and the typed destination); success

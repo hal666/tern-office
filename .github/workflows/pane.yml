@@ -1,0 +1,51 @@
+name: Check Luau pane
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'host.luau'
+      - 'window.luau'
+      - 'lib/**/*.luau'
+      - 'tests/**/*.luau'
+      - 'tests/run.py'
+      - 'plugin.toml'
+      - 'office.css'
+      - 'chrome.css'
+      - '.github/workflows/pane.yml'
+  pull_request:
+    paths:
+      - 'host.luau'
+      - 'window.luau'
+      - 'lib/**/*.luau'
+      - 'tests/**/*.luau'
+      - 'tests/run.py'
+      - 'plugin.toml'
+      - 'office.css'
+      - 'chrome.css'
+      - '.github/workflows/pane.yml'
+permissions:
+  contents: read
+jobs:
+  pane:
+    runs-on: windows-2022
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install standalone Luau 0.748
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'luau-windows.zip'
+          $bin = Join-Path $env:RUNNER_TEMP 'luau-bin'
+          Invoke-WebRequest 'https://github.com/luau-lang/luau/releases/download/0.748/luau-windows.zip' -OutFile $zip
+          # SHA-256 published at https://api.github.com/repos/luau-lang/luau/releases/tags/0.748
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '072b06454fb0fa5c355a6aaae361a01c4d35d120a37d0fe4fd1a880a9ffebeab') {
+            throw 'Luau archive SHA-256 mismatch'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath $bin
+          $bin >> $env:GITHUB_PATH
+      - name: Run pane tests
+        run: python -X utf8 tests/run.py

@@ -6,6 +6,8 @@ local M = {}
 
 export type Part = { file: string, label: string }
 export type Sheet = { name: string, state: string?, rows: number?, cols: number?, parts: { Part }, notes: { string }? }
+export type Heading = { text: string, level: number, part: number, key: string }
+export type LocateHeading = (node: { [string]: any }, index: number) -> string?
 export type Meta = {
 	kind: string,
 	revision: string?,
@@ -14,7 +16,7 @@ export type Meta = {
 	name: string?,
 	title: string?,
 	parts: { Part }?,
-	outline: { { text: string, level: number, part: number } }?,
+	outline: { Heading }?,
 	sheets: { Sheet }?,
 	active: number?,
 	notes: { string }?,
@@ -94,6 +96,44 @@ function M.zoom_step(z: number, dir: number): number
 		end
 	end
 	return levels[1]
+end
+
+-- Index only parts reached from the outline. Retain paths, not part trees, until reload.
+function M.heading_locator(outline: { Heading }): LocateHeading
+	local pending: { [number]: { number } } = {}
+	local paths: { [number]: string } = {}
+	for i, h in outline do
+		local group = pending[h.part]
+		if not group then group = {}; pending[h.part] = group end
+		table.insert(group, i)
+	end
+	return function(node, index)
+		local part = outline[index].part
+		local group = pending[part]
+		if group then
+			pending[part] = nil
+			local wanted: { [string]: number } = {}
+			for _, i in group do wanted[outline[i].key] = i end
+			local left = #group
+			local trail = {}
+			local function walk(children, depth: number)
+				for i, child in children do
+					local key = child.p and child.p.key
+					trail[depth] = key or (i - 1)
+					local hit = key and wanted[key]
+					if hit then
+						paths[hit] = table.concat(trail, ".", 1, depth)
+						wanted[key] = nil
+						left -= 1
+					end
+					if child.c and left > 0 then walk(child.c, depth + 1) end
+					if left == 0 then break end
+				end
+			end
+			if node.c then walk(node.c, 1) end
+		end
+		return paths[index]
+	end
 end
 
 -- Replaces every `image` node's `src` with its blob id from `blobs` (by file), in place.

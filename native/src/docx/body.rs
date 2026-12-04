@@ -439,22 +439,13 @@ impl Ctx<'_> {
             out.push(pbr());
         }
 
-        // Outline entry.
-        if self.outline_on {
-            if let Some(l) = level {
-                let text: String = st
-                    .items
-                    .iter()
-                    .filter_map(|i| if let Item::Seg(s) = i { Some(s.text.as_str()) } else { None })
-                    .collect();
-                let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-                if !text.is_empty() {
-                    let t: String = text.chars().take(120).collect();
-                    self.outline.push(OutlineItem { text: t, level: l, block: self.block });
-                    self.heading = l;
-                }
-            }
-        }
+        let mut heading = level.filter(|_| self.outline_on).and_then(|level| {
+            let text: String = st.items.iter()
+                .filter_map(|i| if let Item::Seg(s) = i { Some(s.text.as_str()) } else { None })
+                .collect();
+            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            (!text.is_empty()).then(|| (level, text.chars().take(120).collect()))
+        });
 
         // Split at explicit page breaks: [p] pbr [p] …
         let mut groups: Vec<(Vec<Item>, bool)> = Vec::new();
@@ -468,6 +459,9 @@ impl Ctx<'_> {
         }
         groups.push((cur, false));
         let n_groups = groups.len();
+        let offset = p.range().start;
+        let editable = n_groups == 1 && self.blocked_edits.as_ref().is_some_and(|skip| !skip.contains(&offset))
+            && crate::edit::word::editable_paragraph(p);
         let mut lead = Some(lead);
         for (gi, (items, brk)) in groups.into_iter().enumerate() {
             let first = gi == 0;
@@ -480,12 +474,20 @@ impl Ctx<'_> {
                 out.push(pbr());
                 continue;
             }
-            let node = build_p(&p_cls, &pc, if first { lead.take().unwrap_or_default() } else { Vec::new() }, items);
-            let node = if n_groups == 1 && self.blocked_edits.as_ref().is_some_and(|skip| !skip.contains(&p.range().start))
-                && crate::edit::word::editable_paragraph(p) {
-                node.prop("key", format!("wp{}", p.range().start))
-                    .prop("actions", serde_json::json!({"click":"word-select","dblclick":"word-edit"}))
-            } else { node };
+            // A heading split by page breaks has one destination: the fragment where its text begins.
+            let anchor = heading.take_if(|_| n_groups == 1 ||
+                items.iter().any(|i| matches!(i, Item::Seg(s) if !s.text.trim().is_empty())));
+            let mut node = build_p(&p_cls, &pc, if first { lead.take().unwrap_or_default() } else { Vec::new() }, items);
+            if editable || anchor.is_some() {
+                let key = format!("{}{offset}", if editable { "wp" } else { "wh" });
+                if let Some((level, text)) = anchor {
+                    self.outline.push(OutlineItem { text, level, key: key.clone(), block: out.len() });
+                }
+                node = node.prop("key", key);
+                if editable {
+                    node = node.prop("actions", serde_json::json!({"click":"word-select","dblclick":"word-edit"}));
+                }
+            }
             out.push(node);
             if brk {
                 out.push(pbr());

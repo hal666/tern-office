@@ -43,7 +43,7 @@ function env.process(argv, opts)
 			part("second", { para(901, { el("span", { text = text[901] }) }) })
 			reply.meta = { kind = "docx", revision = revision, readonlyReason = read_only, parts = {
 				{ file = "first", label = "1" }, { file = "second", label = "2" },
-			}, outline = { { part = 0, level = 1, text = "标题" } } }
+			}, outline = { { part = 0, level = 1, text = "标题", key = "wp10" } } }
 		end
 	elseif cmd == "inspect-word" then
 		table.insert(reads, { cmd = cmd, req = req }); assert(req.revision == revision); reply.text = assert(text[req.paragraph])
@@ -74,7 +74,11 @@ local function search(n, id, pred)
 end
 local function pane(id, path, saved)
 	local b, cx = {}, env.cx(id)
-	function cx:frame(ops) b.focus = ops[1][2] end
+	function cx:frame(ops)
+		for _, op in ops do
+			if op[1] == "focus" then b.focus = op[2] elseif op[1] == "reveal" then b.revealed = op[2] end
+		end
+	end
 	local st = def.init(cx, { path }, saved)
 	function b.find(region, pred) return search(def.view(st, cx)[region], region, pred) end
 	function b.node(region, key) return b.find(region, function(n) return n.p and n.p.key == key end) end
@@ -83,7 +87,9 @@ local function pane(id, path, saved)
 	function b.action(act, hit_id) b.event({ ev = "action", act = act, id = hit_id }) end
 	function b.click(region, key, gesture)
 		local n, hit_id = b.node(region, key); assert(n and n.p.actions, "no active " .. key)
-		b.action(assert(n.p.actions[gesture or "click"]), hit_id)
+		local action = assert(n.p.actions[gesture or "click"])
+		local act, value = action:match("^([^=]+)=(.*)$")
+		b.event({ ev = "action", id = hit_id, act = act or action, value = value })
 	end
 	function b.key(name, v, primary, shift) return def.key(st, { name = name, text = v, meta = primary, shift = shift }, cx) end
 	function b.snapshot() return json.decode(json.encode(def.save(st))) end
@@ -92,6 +98,7 @@ local function pane(id, path, saved)
 end
 local w, x = pane(1, DOC), pane(2, XLS); env.drain()
 w.click("dock", "outline")
+w.click("layer", "o1"); eq(w.revealed, select(2, w.node("main", "wp10")), "editable heading is also the navigation target")
 w.click("main", "wp220"); eq(#reads, 0, "Word click selects without inspecting")
 local selected, old_hit = w.node("main", "wp220"); assert(selected.p.class:find("op-word-selected", 1, true))
 w.click("dock", "begin-edit"); x.action("edit-cell", select(2, x.node("main", "1:1"))); env.drain()
@@ -119,6 +126,12 @@ eq(w.field().p.text, "甲汉\n😀\n段\n复\t表乙", "logical-line movement an
 w.key("escape"); eq(w.node("main", "draft").p.text, staged, "cancel re-edit keeps preceding change")
 w.click("main", "wp10", "dblclick"); w.click("dock", "next"); env.drain(); eq(w.field(), nil, "inspection cannot reopen after part navigation")
 w.action("word-edit", old_hit); env.drain(); eq(w.field(), nil, "prior part's id ignored")
+w.key("z", nil, true); w.click("dock", "prev")
+eq(w.node("main", "wp220").c[2].p.class, "strong", "undo on another part restores styled runs on return")
+eq(w.node("main", "wp10").p.class, "typeface", "a cached paragraph is not still selected")
+w.click("dock", "next"); w.key("y", nil, true); w.click("dock", "prev")
+eq(w.node("main", "draft").p.text, staged, "redo on another part restores the draft on return")
+w.click("dock", "next")
 w.click("main", "wp901"); w.key("f2"); w.key("a", nil, true); w.key("paste", "=正文"); w.key("enter"); env.drain()
 eq(w.node("main", "draft").p.text, "=正文", "typeahead and literal leading equals work for Word")
 w = pane(1, DOC, w.snapshot()); env.drain(); eq(w.node("main", "draft").p.text, "=正文", "reopen repaints pending text on matching revision")

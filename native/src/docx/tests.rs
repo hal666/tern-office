@@ -55,11 +55,11 @@ fn build(body: &str, extra: &[(&str, &[u8])], rels: &[(&str, &str, &str)]) -> Pa
     path
 }
 
-fn render_path(path: &std::path::Path) -> Rendered {
+fn render_path(path: &std::path::Path, revision: Option<&str>) -> Rendered {
     let dir = path.parent().unwrap().join("out");
     let mut pkg = Package::open(path).unwrap();
     let mut out = Out::new(dir.clone());
-    let meta = render(&mut pkg, &mut out, None).unwrap();
+    let meta = render(&mut pkg, &mut out, revision.map(|rev| (path, rev))).unwrap();
     let parts = meta["parts"]
         .as_array()
         .unwrap()
@@ -73,11 +73,11 @@ fn render_path(path: &std::path::Path) -> Rendered {
 }
 
 fn doc(body: &str) -> Rendered {
-    render_path(&build(body, &[], &[]))
+    render_path(&build(body, &[], &[]), None)
 }
 
 fn doc_with(body: &str, extra: &[(&str, &[u8])], rels: &[(&str, &str, &str)]) -> Rendered {
-    render_path(&build(body, extra, rels))
+    render_path(&build(body, extra, rels), None)
 }
 
 fn walk<'a>(v: &'a Value, f: &mut dyn FnMut(&'a Value)) {
@@ -496,15 +496,47 @@ fn split_prefers_headings_and_breaks_in_the_tail() {
 }
 
 #[test]
+fn outline_reuses_edit_identity_and_targets_first_text_after_page_breaks() {
+    let types = br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+        <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+        <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+        </Types>"#;
+    let ppr = r#"<w:pPr><w:outlineLvl w:val="1"/></w:pPr>"#;
+    let body = format!(r#"<w:p>{ppr}{}</w:p>
+        <w:p>{ppr}<w:r><w:br w:type="page"/><w:br w:type="page"/><w:t>重复</w:t><w:br w:type="page"/><w:t>尾</w:t></w:r></w:p>"#, run("重复"));
+    let path = build(&body, &[("[Content_Types].xml", types)], &[]);
+    let revision = crate::revision(&path).unwrap();
+    let r = render_path(&path, Some(&revision));
+    let outline = r.meta["outline"].as_array().unwrap();
+    assert_eq!(outline.len(), 2);
+    let first = outline[0]["key"].as_str().unwrap();
+    let second = outline[1]["key"].as_str().unwrap();
+    let matches = |key: &str| all(&r.parts[0], |n| n["p"]["key"] == key);
+    let editable = matches(first);
+    assert_eq!(editable.len(), 1);
+    assert_eq!(editable[0]["p"]["actions"]["dblclick"], "word-edit");
+    let offset: usize = first.strip_prefix("wp").unwrap().parse().unwrap();
+    let inspect = serde_json::from_value(json!({ "revision": revision, "paragraph": offset })).unwrap();
+    assert_eq!(crate::edit::word::inspect(&path, inspect).unwrap(), "重复");
+    let split = matches(second);
+    assert_eq!(split.len(), 1);
+    assert_eq!(text_of(split[0]), "重复");
+    assert!(split[0]["p"]["actions"].is_null());
+}
+
+#[test]
 fn big_documents_are_split_into_parts_with_outline() {
-    let mut body = String::new();
+    let mut body = String::from("<w:sdt><w:sdtContent>");
     for ch in 0..90 {
-        body.push_str(&para(Some("Heading1"), &run(&format!("Chapter {ch}"))));
+        body.push_str(&para(Some("Heading1"), &run(&format!("Chapter {}", ch % 3))));
         for i in 0..60 {
             body.push_str(&para(None, &run(&format!("Paragraph {ch}.{i} with some words in it to make a line."))));
         }
     }
-    let r = doc_with(&body, &[("word/styles.xml", STYLES.as_bytes())], &styles_rel());
+    body.push_str(r#"</w:sdtContent></w:sdt><w:sectPr><w:headerReference w:type="default" r:id="h"/></w:sectPr>"#);
+    let header = format!("<w:hdr {W}>{}</w:hdr>", para(Some("Heading1"), &run("Chapter 0")));
+    let r = doc_with(&body, &[("word/styles.xml", STYLES.as_bytes()), ("word/header.xml", header.as_bytes())],
+        &[styles_rel()[0], ("h", "header", "header.xml")]);
     let parts = r.meta["parts"].as_array().unwrap();
     assert!(parts.len() >= 2, "{} parts", parts.len());
     assert_eq!(parts[0]["label"], "1");
@@ -516,6 +548,21 @@ fn big_documents_are_split_into_parts_with_outline() {
     }
     let outline = r.meta["outline"].as_array().unwrap();
     assert_eq!(outline.len(), 90);
+    // A single content control spans the part boundary. Even identical titles, including one in
+    // the header, must resolve to exactly one read-only body paragraph in the advertised part.
+    let targets: Vec<_> = r.parts.iter().enumerate().flat_map(|(part, root)| {
+        all(root, |n| n["p"]["key"].is_string()).into_iter().map(move |n| (part, n))
+    }).collect();
+    assert_eq!(targets.len(), outline.len());
+    let mut seen = std::collections::HashSet::new();
+    for ((part, node), item) in targets.into_iter().zip(outline) {
+        let key = item["key"].as_str().unwrap();
+        assert!(seen.insert(key), "duplicate key {key}");
+        assert_eq!(item["part"], part);
+        assert_eq!(node["p"]["key"], key);
+        assert_eq!(item["text"], text_of(node));
+        assert!(node["p"]["actions"].is_null());
+    }
     // Outline parts are non-decreasing and every part has a heading at its start (natural cut).
     let ps: Vec<u64> = outline.iter().map(|o| o["part"].as_u64().unwrap()).collect();
     assert!(ps.windows(2).all(|w| w[0] <= w[1]));

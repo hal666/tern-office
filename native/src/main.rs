@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 /// Bumped whenever the output for the same input changes, so stale caches are not reused.
-pub const RENDER_VERSION: u32 = 6;
+pub const RENDER_VERSION: u32 = 8;
 /// v0.5.0 stored this value in every Excel draft's revision. A UI/cache upgrade isn't a file edit.
 const SOURCE_STAMP_SCHEME: u32 = 3;
 /// Cache entries kept; older ones are deleted after each fresh render.

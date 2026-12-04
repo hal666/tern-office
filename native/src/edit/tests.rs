@@ -23,6 +23,23 @@ fn part(path:&Path,name:&str)->String {
 const SAMPLE:&[u8]=include_bytes!("../../../tests/fixtures/sample.xlsx");
 
 #[test]
+fn legacy_html_inspect_uses_source_ordinals_and_validates_the_tail() {
+    let dir=Folder::new(); let path=dir.0.join("report.doc");
+    let inspect=|token:&str,paragraph| word::inspect(&path,word::Inspect{revision:token.into(),paragraph});
+    let text="<HTML><head><meta charset='gbk'></HEAD><body><P></p><table><tr><td></td><td><b>港湾</B> &amp; 水</td></tr></table><script>not a paragraph</script><p>最后</p></body></HTML>";
+    let (bytes,_,err)=encoding_rs::GBK.encode(text); assert!(!err); fs::write(&path,bytes).unwrap();
+    let rev=crate::revision(&path).unwrap();
+    for (i,expected) in ["","","港湾 & 水","最后"].into_iter().enumerate() {assert_eq!(inspect(&rev,i).unwrap(),expected);}
+    assert!(inspect(&rev,4).is_err());
+    fs::write(&path,"<p>changed</p>").unwrap();
+    assert!(inspect(&rev,0).is_err());
+    for tail in ["<td title='truncated", "<p>bad &#xFFFF;</p>", "<!--unclosed"] {
+        fs::write(&path,format!("<p>valid first</p>{tail}")).unwrap();
+        assert!(inspect(&crate::revision(&path).unwrap(),0).is_err(),"{tail}");
+    }
+}
+
+#[test]
 fn original_sample_reopens_with_typed_values_style_and_unchanged_members() {
     let dir=Folder::new(); let path=dir.0.join("input.xlsx"); let dest=dir.0.join("编辑.xlsx");
     fs::write(&path,SAMPLE).unwrap();

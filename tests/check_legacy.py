@@ -73,7 +73,7 @@ def main():
         html.write_bytes(original)
         ans = render(html); meta = ans['meta']; tok = meta['revision']
         assert not meta['saveAsOnly'] and meta['saveAsExtension']=='docx'
-        assert para(html,tok)=='潮汐 & 港湾' and 'word-select' in part_text(ans)
+        assert para(html,tok)=='潮汐 & 港湾' and '"dblclick":"word-edit"' in part_text(ans)
         changed = '潮汐 <新> & 表'
         word_edit(html,tok,changed)
         assert html.read_bytes() == original.replace('潮汐 &amp; 港湾'.encode('gbk'), '潮汐 &lt;新&gt; &amp; 表'.encode('gbk'))

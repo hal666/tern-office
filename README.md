@@ -41,6 +41,8 @@ Click a file in Tern's Files panel, drop it onto a pane's split target, choose T
 
 Click a spreadsheet cell to select it, use the arrow keys to move or `Ctrl+C` to copy. Unchanged documents reuse the renderer's disk cache.
 
+In the native spreadsheet preview, drag the **right edge of a column letter** or the **bottom edge of a row number** to resize it. Click the middle of the header to select as before. Sizes follow their sheet across pages and tab switches in this pane; they are not written to the workbook.
+
 ## Editing a Word document (`.docx`)
 
 Double-click the text you want to change, or select its paragraph and press `F2`. Body text, headings and ordinary text in table cells are editable. `Enter` accepts the change; `Shift+Enter` inserts a line break **inside the same paragraph**. `Esc` cancels the current input.
@@ -66,10 +68,10 @@ With an editable `.xlsx` cell selected, printable keys enter text. Use the pane 
 | `]` / `[` | Next / previous section |
 | `Tab` / `Shift+Tab` | Read-only previews: switch sheets; editing: move right / left |
 | `+` / `-` / `0` | Zoom in / out / reset (50%–200%) |
-| `o` | docx: toggle table of contents |
+| `o` | Word: show or hide the outline. Click a heading to jump to its position in the text, including in read-only previews. |
 | `h` | xlsx: toggle crosshair highlight |
 | `Ctrl+C` | Copy selected cell |
-| `r` | Reload |
+| `r` | Reload. In Word previews, this also resets zoom to 100%. |
 
 ## Native renderer limitations
 
