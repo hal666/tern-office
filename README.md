@@ -27,7 +27,7 @@ Use **−** and **+** at the bottom of the pane to zoom from 50% to 200%. Click 
 
 ## Excel preview and editing
 
-![Excel in Tern with a selected cell, highlighted row and column, and formatted values](assets/xlsx.png)
+![Native Excel preview of a fictional workshop schedule: the course column has been widened, G9 is selected, and its row and column are highlighted.](assets/xlsx.png)
 
 | To… | In the native pane |
 | --- | --- |
@@ -45,7 +45,7 @@ Light editing changes values in the existing grid; it does not insert rows or co
 
 ## Word preview and editing
 
-![Word in Tern with headings, formatted text, a table, and a clickable outline](assets/docx.png)
+![Native Word preview of the sample workshop handbook, with its three-section outline open beside the day's timetable and the editing toolbar below.](assets/docx.png)
 
 Click **目录** at the bottom to open the outline, then click a heading to jump to it. The outline also works in read-only documents.
 
