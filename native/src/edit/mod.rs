@@ -144,7 +144,6 @@ pub(crate) fn save(path: &Path, request: Save) -> Res<()> {
     let target = dest.unwrap_or(path);
     let (temp, file) = transaction::temp(target)?;
     let file = book.write(file,patches)?;
-    if dest.is_none() { transaction::permissions(&source,&file)?; }
     file.sync_all().map_err(ioerr)?;
     drop(file);
     transaction::publish(temp, target, dest.is_none(), source, || check_revision(path, &request.revision))

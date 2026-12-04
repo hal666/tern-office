@@ -1,6 +1,5 @@
 import net from 'node:net';
 import path from 'node:path';
-import { tmpdir } from 'node:os';
 import { mkdir, writeFile, readFile, link, unlink, copyFile, realpath } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { randomBytes, createHmac, timingSafeEqual } from 'node:crypto';
@@ -12,15 +11,15 @@ const hex = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 function valid(got, expected) { return hex(got) && timingSafeEqual(Buffer.from(got),Buffer.from(expected)); }
 export async function address({workspace, dataDir, file}) {
   // No bearer material in command lines, pipe names or the document. User-private Tern data
-  // supplies the trust root, also on Windows where pipe names alone are not credentials.
+  // supplies the trust root; a named pipe alone is not a credential.
   const dir = path.join(dataDir, 'host-private');
-  await mkdir(dir,{recursive:true,mode:0o700});
+  await mkdir(dir,{recursive:true});
   const keyPath = path.join(dir,'ipc-key');
   let key;
   try { key = await readFile(keyPath); } catch (e) {
     if (e.code !== 'ENOENT') throw e;
     const temp = path.join(dir, nonce());
-    await writeFile(temp,randomBytes(32),{mode:0o600,flag:'wx'});
+    await writeFile(temp,randomBytes(32),{flag:'wx'});
     try { try { await link(temp,keyPath); }
       catch (err) { if (['EPERM','ENOSYS','ENOTSUP','EOPNOTSUPP'].includes(err.code)) await copyFile(temp,keyPath,constants.COPYFILE_EXCL); else throw err; }
     } catch (err) { if (err.code !== 'EEXIST') throw err; }
@@ -29,11 +28,10 @@ export async function address({workspace, dataDir, file}) {
   }
   demand(key.length === 32,'Invalid private IPC configuration.');
   // Version the editor protocol so older owners cannot receive a new launch.
-  const normalize = value => process.platform === 'win32' ? value.toLowerCase() : value;
-  const tag = JSON.stringify(['direct-v1',normalize(workspace),normalize(file),normalize(await realpath(dataDir)),process.execPath,
+  const tag = JSON.stringify(['direct-v1',workspace.toLowerCase(),file.toLowerCase(),(await realpath(dataDir)).toLowerCase(),process.execPath,
     process.env.TERN_OFFICE_ENGINE_DIR,process.env.UNIVER_LICENSE,process.env.UNIVER_LICENSE_KEY]);
   const name = 'tern-office-' + mac(key,'pipe:' + tag).slice(0,40);
-  return {key:mac(key,'auth:' + tag), pipe:process.platform === 'win32' ? '\\\\.\\pipe\\' + name : process.platform === 'linux' ? '\0'+name : path.join(tmpdir(),name)};
+  return {key:mac(key,'auth:' + tag), pipe:'\\\\.\\pipe\\' + name};
 }
 // One half-duplex JSON record per turn. An extra frame never becomes a second request.
 export function recv(socket, max) {

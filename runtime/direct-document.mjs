@@ -37,7 +37,7 @@ async function native(args) {
   if(reply.ok!==true){if(reply.code==='SOURCE_CHANGED')throw changed();throw failure('NATIVE_FAILED',typeof reply.error==='string'?reply.error:'本地 Office 组件未完成操作。');}
 }
 async function staged(dataDir,fn) {
-  const root=path.join(dataDir,'host-private');await mkdir(root,{recursive:true,mode:0o700});
+  const root=path.join(dataDir,'host-private');await mkdir(root,{recursive:true});
   const dir=await mkdtemp(path.join(root,'direct-'));
   try{return await fn(dir);}finally{await rm(dir,{force:true,recursive:true,maxRetries:3});}
 }
@@ -68,7 +68,7 @@ export async function documentSession({file,dataDir},engine) {
   async function refresh() {
     if(current && stamp(await fileState(file))===current.stamp)return current;
     const {bytes,meta}=await readSource(file),sourceHash=hash(bytes);
-    const input=legacy ? await staged(dataDir,async dir=>{const source=path.join(dir,'input'+ext),out=path.join(dir,'converted.'+format);await writeFile(source,bytes,{flag:'wx',mode:0o600});await native(['modernize',source,out]);return (await readSource(await realpath(out))).bytes;}) : bytes;
+    const input=legacy ? await staged(dataDir,async dir=>{const source=path.join(dir,'input'+ext),out=path.join(dir,'converted.'+format);await writeFile(source,bytes,{flag:'wx'});await native(['modernize',source,out]);return (await readSource(await realpath(out))).bytes;}) : bytes;
     const safe=prepareOffice(input,kind,sdk.SaxesParser);
     let snapshot;try{snapshot=await sdk.importBuffer(safe.bytes,{...options,unitId,fileName:path.basename(name,ext)+'.'+format});}catch{throw failure('IMPORT_FAILED','无法将此 Office 文件安全导入完整编辑器，请使用原生预览。');}
     demand(snapshot?.id===unitId,'转换组件未能建立独立文档。','IMPORT_FAILED');
@@ -108,7 +108,7 @@ export async function documentSession({file,dataDir},engine) {
         throw failure('COPY_ONLY',current.reason);
       }
       const digest=hash(bytes);
-      await staged(dataDir,async dir=>{const generated=path.join(dir,'edited.'+format);await writeFile(generated,bytes,{flag:'wx',mode:0o600});await native(['replace-office',file,generated,current.hash]);});
+      await staged(dataDir,async dir=>{const generated=path.join(dir,'edited.'+format);await writeFile(generated,bytes,{flag:'wx'});await native(['replace-office',file,generated,current.hash]);});
       const saved=await readSource(file);
       if(hash(saved.bytes)!==digest)throw changed();
       current={revision:randomUUID(),snapshot,stamp:stamp(saved.meta),hash:digest,canSave:true,reason:''};

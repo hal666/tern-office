@@ -12,7 +12,6 @@ export function object(value) {
 }
 export function localPath(value) {
   demand(typeof value === 'string' && value.trim() && !/[\x00-\x1f]/.test(value), 'Expected a local filesystem path.');
-  if (process.platform !== 'win32') return;
   demand(!/^[\\/]{2}|^[A-Za-z]:(?![\\/])|^[\\/](?![\\/])/.test(value), 'Use a local drive path, not a device, network or drive-relative path.');
   const segments = value.replace(/^[A-Za-z]:/, '').split(/[\\/]/);
   demand(segments.every(s => !s || s === '.' || s === '..' || (!/[<>:"|?*]|[ .]$/.test(s) && !/^(?:CON|PRN|AUX|NUL|CLOCK\$|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³])(?:\.|$)/i.test(s))), 'Invalid Windows path component.');

@@ -5,7 +5,6 @@ use std::{fs::File, io::{self, Read, Seek, SeekFrom}, path::Path};
 
 pub(crate) const STALE: &str = "源文件已更改，请另存为副本或重新打开文件";
 
-#[cfg(windows)]
 fn sha256(mut f: &File) -> Res<String> {
     use std::{ffi::c_void, ptr::null_mut};
     type H = *mut c_void;
@@ -33,9 +32,6 @@ fn sha256(mut f: &File) -> Res<String> {
     Ok(digest.iter().map(|v|format!("{v:02x}")).collect())
 }
 
-#[cfg(not(windows))]
-fn sha256(_: &File) -> Res<String> { Err("仅支持 Windows 文件替换".into()) }
-
 pub(crate) fn replace(path: &Path, generated: &Path, expected: &str) -> Res<()> {
     let ext = ["docx","xlsx"].into_iter().find(|e|path.extension().is_some_and(|s|s.eq_ignore_ascii_case(e))).ok_or("仅可覆盖普通 .docx/.xlsx 文件")?;
     if expected.len()!=64 || !expected.bytes().all(|v|v.is_ascii_hexdigit()) {return Err("文件摘要无效".into());}
@@ -50,7 +46,7 @@ pub(crate) fn replace(path: &Path, generated: &Path, expected: &str) -> Res<()> 
     }
     let (temp,mut f)=transaction::temp(path)?;
     io::copy(&mut exported,&mut f).map_err(ioerr)?;
-    transaction::permissions(&original,&f)?; f.sync_all().map_err(ioerr)?; drop(f);
+    f.sync_all().map_err(ioerr)?; drop(f);
     // original denies both modification and rename throughout validation/copy and until
     // publish overlaps the replacement handle. No unlocked second fingerprint window.
     transaction::publish(temp,path,true,original,||Ok(()))

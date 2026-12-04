@@ -1,14 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
-import path from 'node:path';
-import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { rpc, serveRpc } from '../runtime/host-ipc.mjs';
 const stopped = server => new Promise(resolve => server.close(resolve));
 
 test('private owner authenticates itself before receiving the tool body', async t => {
-  const name = randomUUID(); const ep = {key:randomUUID(),pipe:process.platform === 'win32' ? '\\\\.\\pipe\\tern-test-'+name : path.join(os.tmpdir(),name)};
+  const ep = {key:randomUUID(),pipe:'\\\\.\\pipe\\tern-test-'+randomUUID()};
   let count = 0;
   const srv = net.createServer(socket => { void serveRpc(socket,ep,async req=>{count++;return {ok:true,value:req.value};}); });
   await new Promise((res,rej)=>{srv.once('error',rej);srv.listen(ep.pipe,res);});t.after(()=>stopped(srv));

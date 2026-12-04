@@ -46,7 +46,6 @@ fn publish(path:&Path, ext:&str, modern:&str, dest:Option<&Path>, token:Option<&
     let target=dest.unwrap_or(path);
     let (temp,mut f)=transaction::temp(target)?;
     write(&source,&mut f,dest.is_some())?;
-    if dest.is_none() {transaction::permissions(&source,&f)?;}
     f.sync_all().map_err(ioerr)?; drop(f);
     transaction::publish(temp,target,dest.is_none(),source,||if let Some(rev)=token {check_revision(path,rev)} else {Ok(())})
 }

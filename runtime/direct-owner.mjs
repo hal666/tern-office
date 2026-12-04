@@ -23,6 +23,6 @@ async function own(scope){
   control.maxConnections=16;
   try{await new Promise((resolve,reject)=>{control.once('error',reject);control.listen(endpoint.pipe,()=>{control.off('error',reject);resolve();});});}
   catch(e){if(e.code==='EADDRINUSE')return {ok:true};throw e;}
-  timer=setTimeout(close,30_000);process.once('SIGTERM',close);process.once('SIGINT',close);return {ok:true};
+  timer=setTimeout(close,30_000);process.once('SIGINT',close);return {ok:true};
 }
 process.once('message',async scope=>{let r;try{r=await own(scope);}catch(e){r=errorResult(e);}if(process.connected)process.send(r,()=>{if(process.connected)process.disconnect();});});

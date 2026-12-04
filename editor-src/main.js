@@ -67,7 +67,7 @@ async function submit(action) {
 save.addEventListener('click', () => submit('save'));
 copy.addEventListener('click', () => submit('export'));
 window.addEventListener('keydown', event => {
-  if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 's') {
+  if (event.ctrlKey && !event.altKey && event.key.toLowerCase() === 's') {
     event.preventDefault(); event.stopImmediatePropagation();
     if (!event.isComposing) void submit('save');
   }

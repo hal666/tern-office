@@ -344,7 +344,6 @@ pub(crate) fn save(path: &Path, request: Save) -> Res<()> {
     drop(raw); drop(patches);
     let target=dest.unwrap_or(path); let (temp,file)=transaction::temp(target)?;
     let file=package::write_zip(zip,file,parts,|_,_,s,out|out.write_all(s.as_bytes()).map_err(ioerr))?;
-    if dest.is_none() { transaction::permissions(&source,&file)?; }
     file.sync_all().map_err(ioerr)?; drop(file);
     transaction::publish(temp,target,dest.is_none(),source,||check_revision(path,&request.revision))
 }
