@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { documentSession } from '../runtime/direct-document.mjs';
+import { documentSession, editorInstallation } from '../runtime/direct-document.mjs';
 import { editorServer } from '../runtime/direct-http.mjs';
 import { prepareOffice } from '../runtime/direct-package.mjs';
 import { contents, member, pack, unpack } from '../runtime/direct-zip.mjs';
@@ -90,6 +90,24 @@ test('BIFF source opens through local native conversion and only downloads as an
   (first.cellData[0]??={})[0]={v:'旧版编辑副本',t:1};await assert.rejects(doc.save(s),{code:'COPY_ONLY'});
   const result=await sdk.importBuffer(await doc.export(s),{type:2,fileName:'copy.xlsx'});assert.equal(result.sheets[result.sheetOrder[0]].cellData[0][0].v,'旧版编辑副本');
   assert.deepEqual(await readFile(file),source);assert.deepEqual(await readdir(dir),[path.basename(file)]);
+});
+
+test('older private builds prompt only Word to update; Excel stays available',{skip:!engine},async t=>{
+  const data=await mkdtemp(path.join(tmpdir(),'tern-editor-upgrade-')),root=path.join(data,'engine');
+  t.after(()=>rm(data,{recursive:true,force:true,maxRetries:3}));await mkdir(root);
+  for(const name of ['artifacts','lib'])await symlink(path.join(engine,name),path.join(root,name),'junction');
+  const previous=process.env.TERN_OFFICE_ENGINE_DIR;process.env.TERN_OFFICE_ENGINE_DIR=root;
+  try{
+    const record=path.join(root,'editor.json');
+    await writeFile(record,JSON.stringify({format:1}));
+    for(const file of ['旧版.DOC','报告.docx'])await assert.rejects(editorInstallation(data,file),{code:'EDITOR_UPDATE_REQUIRED'});
+    const old=await editorInstallation(data,'预算.xlsx');
+    const sdk=await import(pathToFileURL(old.module).href),sheet=await sdk.importBuffer(example('sheet'),{type:2,fileName:'预算.xlsx'});
+    assert.equal(Number(sheet.sheets[sheet.sheetOrder[0]].cellData[0][0].v),42);
+    await writeFile(record,JSON.stringify({format:2}));
+    const updated=await editorInstallation(data,'报告.docx');
+    assert.equal(await realpath(updated.assets),await realpath(old.assets));
+  }finally{if(previous===undefined)delete process.env.TERN_OFFICE_ENGINE_DIR;else process.env.TERN_OFFICE_ENGINE_DIR=previous;}
 });
 
 test('repeated native launches share a document owner without reusing a browser ticket',{skip:!engine},async t=>{

@@ -24,6 +24,7 @@ The package ID is `tern-office`; the GitHub install URL above names the reposito
 - **Legacy files:** edit binary Word 97–2003 `.doc` text and save a new `.docx`; simple HTML-exported `.doc` supports in-place text corrections. Editable BIFF workbooks can keep the `.xls` format when their original records are supported; otherwise save a new `.xlsx` data copy.
 - **Advanced edits:** save pending native edits and click **在 Tern 中编辑** to open the current file in a new Tern browser tab without changing the preview. Choose **在默认浏览器中编辑** to use the same editor in the system default browser instead.
 - **First use:** if prompted, choose **安装并打开** (install and open). Building the optional component requires Python 3.12+ and network access; running it requires Node.js 22.19+. Neither is needed for the native pane. Office exchange is subject to the SDK's own [license and evaluation limits](https://docs.univer.ai/server/license); the plugin does not supply production credentials.
+- **Updating the Word editor:** if prompted, choose **安装并打开**. Word can now lay out long documents in the background on supported browsers and documents. Open tabs are not refreshed: save or download your edits before reopening. Existing Excel installations do not need this Word update.
 - **Saving:** only source files that can safely round-trip may be overwritten. For legacy documents or rich packages with unrepresented features, download an edited `.docx` or `.xlsx` copy; it may omit unsupported objects and formatting.
 - The SDK evaluation mode may watermark an exported Office document. If a save would add that watermark, the editor refuses to overwrite the original; downloading a copy remains available.
 - **Upgrading from 0.7:** `.univer` workspaces are no longer opened. Existing files are not modified. If you have edits in an old workspace, export an Office document with [version 0.7](https://github.com/hal666/tern-office/tree/255e9bc) before upgrading.
@@ -94,6 +95,8 @@ python tests/check_legacy.py
 ```
 
 To compare builds: `python tests/bench_renderer.py old.exe bin/windows/office-preview.exe`. It checks that the rendered output matches, then reports median native process times with an empty and a populated preview cache. These times do not include Tern drawing the pane.
+
+To measure **keystroke to visible glyph** in the advanced Word editor, run `node tests/bench_typing.mjs "$env:LOCALAPPDATA\Tern\plugin-data\tern-office\engine" --browser edge --groups 1,18 --pixels` in PowerShell. It uses disposable documents and a separate browser profile. Keep the browser and options the same when comparing builds.
 
 ## License
 

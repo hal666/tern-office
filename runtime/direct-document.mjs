@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { lstat, mkdir, mkdtemp, open, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, open, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
@@ -12,13 +12,20 @@ const run=promisify(execFile), helper=fileURLToPath(new URL('../bin/windows/offi
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const stamp=s=>[s.dev,s.ino,s.size,s.mtimeNs,s.ctimeNs].join(':');
 const changed=()=>failure('SOURCE_CHANGED','原文件或此编辑会话已更改，不会覆盖；请下载编辑副本或重新打开原文件。');
-export async function editorInstallation(dataDir) {
+export async function editorInstallation(dataDir,file) {
   const configured=process.env.TERN_OFFICE_ENGINE_DIR || path.join(dataDir,'engine');
   demand(path.isAbsolute(configured),'编辑器安装路径无效。','ENGINE_MISMATCH');
   const root=await realpath(configured).catch(e=>{if(e.code==='ENOENT')throw failure('ENGINE_NOT_INSTALLED','尚未安装完整 Univer 编辑器，请先安装。');throw e;});
   const assets=path.join(root,'artifacts','editor'), module=path.join(root,'lib','direct-exchange.mjs');
   const [page,exchange]=await Promise.all([path.join(assets,'index.html'),module].map(p=>stat(p).catch(e=>{if(e.code!=='ENOENT')throw e;})));
   demand(page?.isFile() && exchange?.isFile(),'完整 Univer 编辑器尚未安装，请安装或修复编辑器。','EDITOR_NOT_INSTALLED');
+  // Older private bundles still work for spreadsheets; only Word needs the new input path.
+  if (/\.docx?$/i.test(file)) {
+    let format;
+    try { format=JSON.parse(await readFile(path.join(root,'editor.json'),'utf8'))?.format; }
+    catch(e){if(e.code!=='ENOENT' && !(e instanceof SyntaxError))throw e;}
+    demand(format===2,'Word 编辑组件需要更新。更新不会关闭已打开的文档。','EDITOR_UPDATE_REQUIRED');
+  }
   demand(Boolean(process.env.UNIVER_LICENSE)===Boolean(process.env.UNIVER_LICENSE_KEY),'请同时配置 Univer 许可证及密钥，或同时移除以使用评估模式。','LICENSE_CONFIGURATION');
   return {root,assets,module};
 }

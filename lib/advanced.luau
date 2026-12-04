@@ -3,7 +3,7 @@ local runtime = require("./office-runtime")
 local setup = require("./office-setup")
 local view = require("./view")
 local M = {}
-local needsInstall = { EDITOR_NOT_INSTALLED = true, ENGINE_NOT_INSTALLED = true, ENGINE_MISMATCH = true, ENGINE_INCOMPLETE = true }
+local needsInstall = { EDITOR_UPDATE_REQUIRED = true, EDITOR_NOT_INSTALLED = true, ENGINE_NOT_INSTALLED = true, ENGINE_MISMATCH = true, ENGINE_INCOMPLETE = true }
 
 local function busy(s: view.State): boolean
 	return s.loading == true or s.saving == true or s.draft ~= nil or s.destination ~= nil or s.journal.count > 0
@@ -41,7 +41,7 @@ function M.action(s: view.State, act: string?, cx: BlockCx, window: string?, liv
 				cx:open(runtime.viewerScheme .. target .. "/" .. result.url, if window then { window = window } else nil)
 			elseif code and needsInstall[code] then
 				s.installFor = target
-				s.launchMessage = "高级编辑器尚未安装或需要更新。首次安装会联网下载组件，原生预览不受影响。"
+				s.launchMessage = if code == "EDITOR_UPDATE_REQUIRED" then err else "高级编辑器尚未安装或需要更新。首次安装会联网下载组件，原生预览不受影响。"
 			else
 				s.launchMessage = err or "编辑器未返回有效的本地地址。"
 				cx:toast("error", "无法打开高级编辑器", s.launchMessage)

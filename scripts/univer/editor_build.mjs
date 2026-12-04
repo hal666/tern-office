@@ -21,15 +21,23 @@ for (const kind of ['doc', 'sheet']) {
       plugins.push(`['${name}', ${plugin}]`);
     }
   }
+  if (kind === 'doc') {
+    // Without an executor, the SDK recalculates the entire document on every text mutation.
+    imports.push(`import { UniverDocsLayoutWorkerPlugin } from '@univerjs/docs'`);
+    imports.push(`import WordLayoutWorker from './word-layout.worker.js?worker'`);
+    imports.push(`import { bindWordInteraction } from './word-interaction.js'`);
+    plugins.push(`['@univerjs/docs', UniverDocsLayoutWorkerPlugin, { workerFactory: () => new WordLayoutWorker() }]`);
+  }
   const facades = kind === 'doc' ? ['docs'] : ['docs', 'sheets', 'sheets-ui'];
   imports.push(...facades.map(name => `import '@univerjs/${name}/facade'`));
   imports.push(`import { mount } from './unit.js'`);
-  imports.push(`export const open = (session, changed, cellEditing) => mount(session, [${locales}], [${plugins}], changed, cellEditing)`);
+  imports.push(`export const open = (session, changed, cellEditing) => mount(session, [${locales}], [${plugins}], changed, cellEditing${kind === 'doc' ? ', bindWordInteraction' : ''})`);
   await writeFile(resolve(root, kind + '.js'), imports.join('\n') + '\n');
 }
 await build({
   configFile: false, envDir: false, root, base: './', publicDir: false,
   define: { 'process.env': '{}' },
+  worker: { format: 'es' }, // The SDK lazy-loads language-specific hyphenation dictionaries.
   build: { outDir: resolve(process.argv[2]), target: 'es2022', emptyOutDir: true, sourcemap: false, reportCompressedSize: false },
   plugins: [{
     // Published Prism grammar scripts use a global; wire each to the same local Prism module.

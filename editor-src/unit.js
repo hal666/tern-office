@@ -11,21 +11,22 @@ function merge(target, source) {
   return target;
 }
 
-export function mount(session, packs, plugins, changed, cellEditing) {
+export function mount(session, packs, plugins, changed, cellEditing, bindInteraction) {
   const sheet = session.kind === 'sheet';
   const type = sheet ? UniverInstanceType.UNIVER_SHEET : UniverInstanceType.UNIVER_DOC;
   const univer = new Univer({ locale: LocaleType.ZH_CN, locales: { [LocaleType.ZH_CN]: packs.reduce(merge, {}) } });
   try {
-    for (const [name, plugin] of plugins) {
+    for (const [name, plugin, options] of plugins) {
       const config = name === '@univerjs/ui' ? { container: 'editor', ribbonType: 'grid' }
         : name === '@univerjs-pro/license' ? { license: session.browserLicense }
-        : name === '@univerjs-pro/engine-formula' ? { notExecuteFormula: false } : undefined;
+        : name === '@univerjs-pro/engine-formula' ? { notExecuteFormula: false } : options;
       univer.registerPlugin(plugin, config);
     }
     const api = FUniver.newAPI(univer);
     const originalResources = session.snapshot.resources ?? [];
     const unit = sheet ? api.createWorkbook(session.snapshot) : api.createDocument(session.snapshot);
     const unitId = unit.getId();
+    bindInteraction?.(univer, unitId);
     const injector = univer.__getInjector();
     const resourceManager = injector.get(IResourceManagerService);
     injector.get(ICommandService).onMutationExecutedForCollab(({ params }, options) => {

@@ -119,7 +119,7 @@ def install(out, source):
     def healthy():
         try:
             record = json.loads(metadata.read_text(encoding='utf-8'))
-            if not (record['format'] == 1 and record['version'] == stamp and record['platform'] == arch and (ui / 'index.html').is_file() and (lib / 'direct-exchange.mjs').is_file()):
+            if not (record['format'] == 2 and record['version'] == stamp and record['platform'] == arch and (ui / 'index.html').is_file() and (lib / 'direct-exchange.mjs').is_file()):
                 return False
             if not record['assets'] or not all(Path(name).name == name and (ui / 'assets' / name).stat().st_size == size for name, size in record['assets'].items()):
                 return False
@@ -171,7 +171,7 @@ def install(out, source):
         os.replace(bridge, lib / bridge.name)
         os.replace(stage / 'ui/index.html', ui / 'index.html')
         marker = stage / 'editor.json'
-        marker.write_text(json.dumps({'format': 1, 'sdk': SDK, 'version': stamp, 'platform': arch, 'assets': assets}), encoding='utf-8')
+        marker.write_text(json.dumps({'format': 2, 'sdk': SDK, 'version': stamp, 'platform': arch, 'assets': assets}), encoding='utf-8')
         os.replace(marker, metadata)
     print(f'Private editor installed: {out}', flush=True)
 

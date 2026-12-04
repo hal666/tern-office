@@ -24,7 +24,8 @@ action("advanced-browser");state.journal.count=1;env.drain();assert(not cx.targe
 result={ok=false,code="EDITOR_NOT_INSTALLED",error="missing"};action("advanced-browser");env.drain();assert(state.installFor=="browser" and not state.launching)
 action("advanced-cancel");assert(not state.installFor and not state.launchMessage)
 action("advanced-install");assert(not state.launching,"stale install click cannot consent to a download")
-action("advanced-tern");env.drain();assert(state.installFor=="tern")
+result={ok=false,code="EDITOR_UPDATE_REQUIRED",error="Word 编辑组件需要更新。"};state.path=[[D:\资料\报告.doc]]
+action("advanced-tern");env.drain();assert(state.installFor=="tern" and state.launchMessage==result.error and not cx.target)
 local build=nil
 env.process=function(argv,opts)
 	if argv[1]=="python" then return {status=0,stdout=[[D:\安装目录\python.exe]]} end

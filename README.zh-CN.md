@@ -24,6 +24,7 @@ tern plugin install github.com/hal666/tern-office
 - **旧文件**：二进制 Word 97–2003 `.doc` 可改正文并另存 `.docx`；简单的 HTML 型 `.doc` 可以保留原格式修改文字。二进制 `.xls` 能安全保留原格式时原样保存，否则导出 `.xlsx` 数据副本。
 - **复杂修改**：先保存原生窗格里的修改，再点底部 **在 Tern 中编辑**。当前文件会在新的 Tern 内置浏览器标签页打开，原预览保留。也可以点 **在默认浏览器中编辑**，在系统浏览器中打开同一编辑器。
 - **首次使用高级编辑器**：若提示缺少组件，点 **安装并打开**。仅安装时需要联网和 Python 3.12+；运行高级编辑器需要 Node.js 22.19+。不需要 DSH 或 Office 服务。Word、Excel 的原生预览和轻编辑不需要这些组件。插件不附带生产授权，Office 转换受 [Univer SDK 的授权与评估限制](https://docs.univer.ai/server/license)约束。
+- **更新 Word 编辑器**：如果打开 Word 时提示更新，点 **安装并打开**。新版可在后台为长文档排版；不支持后台排版时仍使用原方式。已打开的编辑页不会自动刷新：先保存或下载副本，再重新打开。Excel 不需要为这次 Word 更新重装。
 - **原件和副本**：高级编辑器能安全回写时才允许保存原件；旧格式、含嵌入对象或不能保证原样往返的文档，请下载编辑后的 `.docx` / `.xlsx` 副本。高级编辑器并不能完整保留每一种 WPS/Office 特性。
 - 未配置正式授权时，SDK 评估版可能给导出的 Office 文件加水印。此时不会用它替换无水印原件；可选择下载副本。
 - **从 0.7 升级**：新版不再打开 `.univer` 工作区；已有文件不会被删除或转换。如果旧工作区中有待保留的修改，请先用 [0.7 版](https://github.com/hal666/tern-office/tree/255e9bc)导出 Office 文件。
@@ -94,6 +95,8 @@ python tests/check_legacy.py
 ```
 
 对比两个版本：`python tests/bench_renderer.py old.exe bin/windows/office-preview.exe`。脚本先检查渲染内容一致，再分别测量无预览缓存和有预览缓存时的渲染器进程耗时中位数，不含 Tern 绘制窗格的时间。
+
+测量高级 Word 编辑器的**按键到字形可见**延迟：`node tests/bench_typing.mjs "$env:LOCALAPPDATA\Tern\plugin-data\tern-office\engine" --browser edge --groups 1,18 --pixels`。基准仅使用临时文档和独立浏览器配置，不会操作当前标签页。比较版本时使用相同浏览器和参数。
 
 ## 许可与来源
 

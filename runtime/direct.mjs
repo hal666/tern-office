@@ -27,7 +27,7 @@ export async function openDocument(req) {
   demand(!(await lstat(selected)).isSymbolicLink(),'请选择本地普通 Office 文件，而不是链接。','SCOPE_DENIED');
   demand(/\.(?:docx?|xlsx?)$/i.test(file),'只支持 .doc、.docx、.xls 和 .xlsx 文件。','UNSUPPORTED_FORMAT');
   localPath(req.dataDir);demand(path.isAbsolute(req.dataDir),'dataDir must be an absolute local directory.');
-  const engine=await editorInstallation(req.dataDir),dataDir=await realpath(req.dataDir).catch(e=>{if(e.code==='ENOENT')return path.resolve(req.dataDir);throw e;});
+  const engine=await editorInstallation(req.dataDir,file),dataDir=await realpath(req.dataDir).catch(e=>{if(e.code==='ENOENT')return path.resolve(req.dataDir);throw e;});
   const priv=path.join(dataDir,'host-private');const privateRoot=await realpath(priv).catch(e=>{if(e.code==='ENOENT')return priv;throw e;});
   demand(outside(engine.root,file) && outside(privateRoot,file),'此文件位于编辑器专用目录中。','SCOPE_DENIED');
   // Canonical source identity, independent of which enclosing workspace launched the CLI.
