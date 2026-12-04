@@ -2,36 +2,20 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-Drop a Word or Excel document into Tern for native preview and light editing. For more editing tools, open the current file directly in the local Univer editor. No DeepSeek Harness, workspace or review step. Tern itself handles PDFs.
+Open Word and Excel files in a native Tern pane on **Windows x64**. You can fix a paragraph or a cell value without starting a browser or installing Python or Node.js. For formulas, formatting, or page layout, open the same file in the optional [Univer editor](#optional-univer-editor).
 
-![Excel preview in Tern: merged title, number formats, red negatives, cell selection with crosshair highlight](assets/xlsx.png)
+## Install and open a file
 
-![Word preview in Tern: headings, rich text, styled table, image, clickable outline](assets/docx.png)
-
-## Install
-
-Run this command in Tern on **Windows x64**:
+In a Tern terminal, run:
 
 ```powershell
 tern plugin install github.com/hal666/tern-office
+tern open "C:\Documents\report.xlsx"
 ```
 
-The package ID is `tern-office`; the GitHub install URL above names the repository. Upgrading from `office-preview` 0.6? Save pending edits and close its panes before disabling the old plugin in Settings → Plugins. `--force` replaces the same ID only. Do not remove a plugin to migrate unsaved drafts.
+You can also click a document in Tern’s Files panel, drop it on a pane’s split target, or choose **Open with → Tern** in Windows Explorer. PDFs open in Tern’s own viewer.
 
-## Edit the current document
-
-- **Quick edits:** double-click a Word paragraph or Excel cell; press `Enter` to confirm and `Ctrl+S` to save. Legacy formats that cannot be safely rewritten prompt for a new modern-format copy.
-- **Legacy files:** edit binary Word 97–2003 `.doc` text and save a new `.docx`; simple HTML-exported `.doc` supports in-place text corrections. Editable BIFF workbooks can keep the `.xls` format when their original records are supported; otherwise save a new `.xlsx` data copy.
-- **Advanced edits:** save pending native edits and click **在 Tern 中编辑** to open the current file in a new Tern browser tab without changing the preview. Choose **在默认浏览器中编辑** to use the same editor in the system default browser instead.
-- **First use:** if prompted, choose **安装并打开** (install and open). Building the optional component requires Python 3.12+ and network access; running it requires Node.js 22.19+. Neither is needed for the native pane. Office exchange is subject to the SDK's own [license and evaluation limits](https://docs.univer.ai/server/license); the plugin does not supply production credentials.
-- **Updating the Word editor:** if prompted, choose **安装并打开**. Word can now lay out long documents in the background on supported browsers and documents. Open tabs are not refreshed: save or download your edits before reopening. Existing Excel installations do not need this Word update.
-- **Saving:** only source files that can safely round-trip may be overwritten. For legacy documents or rich packages with unrepresented features, download an edited `.docx` or `.xlsx` copy; it may omit unsupported objects and formatting.
-- The SDK evaluation mode may watermark an exported Office document. If a save would add that watermark, the editor refuses to overwrite the original; downloading a copy remains available.
-- **Upgrading from 0.7:** `.univer` workspaces are no longer opened. Existing files are not modified. If you have edits in an old workspace, export an Office document with [version 0.7](https://github.com/hal666/tern-office/tree/255e9bc) before upgrading.
-
-## Open a document
-
-Click a file in Tern's Files panel, drop it onto a pane's split target, choose Tern in Windows Explorer's **Open with**, or run `tern open "C:\Documents\report.xls"`.
+## What opens in the native pane?
 
 | Format | Extensions | What you can preview |
 | --- | --- | --- |
@@ -39,13 +23,31 @@ Click a file in Tern's Files panel, drop it onto a pane's split target, choose T
 | Excel | `.xlsx`, `.xlsm`, `.xltx`, `.xltm` | Multiple sheets, merged cells, number and date formats, frozen header rows, and images |
 | Word / Excel 97–2003 | `.doc`, `.xls` | Read supported legacy text and cell records, including HTML-exported `.doc`; no macros or web scripts execute |
 
-Click a spreadsheet cell to select it, use the arrow keys to move or `Ctrl+C` to copy. Unchanged documents reuse the renderer's disk cache.
+Use **−** and **+** at the bottom of the pane to zoom from 50% to 200%. Click the percentage to return to 100%. Zoom changes the view, not the file.
 
-In the native spreadsheet preview, drag the **right edge of a column letter** or the **bottom edge of a row number** to resize it. Click the middle of the header to select as before. Sizes follow their sheet across pages and tab switches in this pane; they are not written to the workbook.
+## Excel preview and editing
 
-Long text can extend into empty cells on its right without merging them. If A2’s text extends into B2, double-clicking B2 still edits B2. Entering a value in B2 clips A2’s text at the column edge.
+![Excel in Tern with a selected cell, highlighted row and column, and formatted values](assets/xlsx.png)
 
-## Editing a Word document (`.docx`)
+| To… | In the native pane |
+| --- | --- |
+| Widen a column or change a row’s height | Drag the **right edge of the column letter** or the **bottom edge of the row number**. Clicking the middle selects the column or row instead. |
+| Inspect a value | Click the cell. Its address and displayed value appear below the sheet. Use the arrow keys to move and `Ctrl+C` to copy. |
+| Edit an ordinary `.xlsx` cell | Double-click it or press `F2` to edit its raw value. Typing on a selected cell replaces the value instead. |
+
+Column widths and row heights are remembered per sheet in the current pane, even when you switch sheets or move between sections of a large workbook. **Resizing does not modify the workbook.**
+
+Long text can **display across** blank cells without merging them. If A2’s text extends into B2, clicking B2 still selects B2; entering a value there stops A2’s text at the column edge. Actual merged cells still select their top-left address.
+
+`Enter` accepts a cell edit and moves down; `Tab` accepts and moves right. Hold `Shift` to reverse direction. `Esc` cancels input, `Delete` clears the cell, and `Ctrl+Z` / `Ctrl+Y` undo or redo pending changes. Review changes by sheet and address, then use `Ctrl+S` to save or `Ctrl+Shift+S` to write a new `.xlsx` without overwriting an existing file.
+
+Light editing changes values in the existing grid; it does not insert rows or columns. Leading zeros are preserved. Formula cells and protected features remain read-only. The native pane does not run macros or recalculate formulas; open the saved workbook in Excel or WPS to recalculate results. Supported `.xls` records can be saved in place; otherwise, save a new `.xlsx` data copy.
+
+## Word preview and editing
+
+![Word in Tern with headings, formatted text, a table, and a clickable outline](assets/docx.png)
+
+Click **目录** at the bottom to open the outline, then click a heading to jump to it. The outline also works in read-only documents.
 
 Double-click the text you want to change, or select its paragraph and press `F2`. Body text, headings and ordinary text in table cells are editable. `Enter` accepts the change; `Shift+Enter` inserts a line break **inside the same paragraph**. `Esc` cancels the current input.
 
@@ -53,13 +55,15 @@ Use the review control to compare the original and edited text. `Ctrl+Z` / `Ctrl
 
 This is text correction, not a page-layout editor: inserting tables, changing styles, editing headers/footers or editing fields and tracked content is outside its scope. Protected documents, macro-enabled files and templates are previews only.
 
-## Editing an `.xlsx` workbook
+Binary Word 97–2003 `.doc` text can be edited and saved as a new `.docx`. Simple HTML-exported `.doc` files support in-place text corrections.
 
-Select an ordinary cell and type to replace it, or double-click / press `F2` to edit its raw value. `Enter` accepts and moves down; `Tab` accepts and moves right; `Shift` reverses the direction. `Esc` cancels the current input. `Delete` clears a cell. `Ctrl+Z` / `Ctrl+Y` undo or redo pending changes.
+## Optional Univer editor
 
-Edits stay in the pane until you save. Review changes by sheet and address, with before/after values. `Ctrl+S` saves the original; `Ctrl+Shift+S` writes a new `.xlsx` without overwriting another file. A changed source is not overwritten. The plugin neither runs macros nor calculates formulas; reopen in WPS or Excel to recalculate dependent results.
+Save any pending native edits first. Choose **在 Tern 中编辑** to open the current file in a new Tern browser tab, or **在默认浏览器中编辑** to use the system browser. The original preview stays open.
 
-Light editing changes ordinary values in the existing grid, not its row/column structure. Leading zeros are preserved; enter new formulas in the advanced editor. Formula cells and protected features remain read-only in the native pane. Legacy `.xls` editing and in-place save depend on its records, not its extension alone.
+- **Setup:** Choose **安装并打开** if prompted. Installation needs Python 3.12+ and network access; running the editor needs Node.js 22.19+. The native pane needs none of these.
+- **Updates:** Save or download changes before reopening an editor tab; existing tabs are not refreshed. Supported browsers can lay out long Word documents in the background.
+- **Saving:** Only files that can safely round-trip may overwrite the original. Otherwise, download a `.docx` or `.xlsx` copy, which may omit unsupported formatting or objects. The plugin does not supply production credentials. If the SDK’s [evaluation mode](https://docs.univer.ai/server/license) would add a watermark, the editor offers a copy rather than overwriting the original.
 
 ## Keys
 
@@ -78,6 +82,11 @@ With an editable `.xlsx` cell selected, printable keys enter text. Use the pane 
 ## Native renderer limitations
 
 Encrypted and PowerPoint files are not supported. Legacy formats prioritize readable text and cell data; conversion does not promise to preserve styles, formulas or objects. Not every format named `.doc` is a supported binary Word document. The native pane does not render charts, SmartArt, EMF/WMF, or spreadsheet conditional formatting.
+
+## Upgrading from older releases
+
+- **`office-preview` 0.6:** Save pending edits and close its panes before disabling the old plugin in **Settings → Plugins**. The new package ID is `tern-office`; `--force` replaces only the same ID and does not migrate unsaved drafts.
+- **0.7 workspaces:** The plugin no longer opens `.univer` workspaces. Existing files are untouched. Use [version 0.7](https://github.com/hal666/tern-office/tree/255e9bc) to export any pending workspace changes to an Office document before upgrading.
 
 ## Build the renderer (maintainers only)
 
@@ -99,6 +108,8 @@ python tests/check_legacy.py
 ```
 
 To compare builds: `python tests/bench_renderer.py old.exe bin/windows/office-preview.exe`. It checks that the rendered output matches, then reports median native process times with an empty and a populated preview cache. These times do not include Tern drawing the pane.
+
+To measure when a workbook is **ready to use**, run `python tests/bench_sheet_open.py --rounds 5` on Windows with `tern.exe` on `PATH`. It opens a 1,200-row × 24-column sheet in isolated Tern windows and times the open request through a verified click on B2. It reports separate medians with and without a populated renderer disk cache; Tern startup is excluded.
 
 To measure **keystroke to visible glyph** in the advanced Word editor, run `node tests/bench_typing.mjs "$env:LOCALAPPDATA\Tern\plugin-data\tern-office\engine" --browser edge --groups 1,18 --pixels` in PowerShell. It uses disposable documents and a separate browser profile. Keep the browser and options the same when comparing builds.
 
