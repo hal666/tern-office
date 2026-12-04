@@ -107,4 +107,11 @@ do
 	eq(merge.p.class, "vm w45 gs2 gr2 fz", "narrowing the wide merge restores its fixed width")
 end
 
+-- Dragging a workbook track smaller than the usual minimum starts at its real
+-- width/height. A click or sub-step drag must not enlarge it to the UI minimum.
+eq(handle.pixels("col", { 5 / 2500 }, 4), 4, "a 1px drag preserves a 4px workbook column")
+eq(handle.pixels("col", { 8 / 2500 }, 4), 8, "narrow workbook column can grow by one step")
+eq(handle.pixels("row", { 4 / 625 }, 4), 4, "releasing a short row preserves its height")
+eq(handle.pixels("row", { 6 / 625 }, 4), 6, "short workbook row can grow by one step")
+
 print("grid sizing ok")

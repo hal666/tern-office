@@ -115,6 +115,35 @@ do
 	eq(grid.text(grid.cell(ix, 1, 2)), "标题", "text of a merged cell")
 end
 
+-- A staged cell blocks the whole suffix of an incoming spill (not just its own pixels).
+-- Undo uses the current column widths, even when the source's original paint was rich.
+do
+	local env = fake.new()
+	__fresh(env)
+	local grid = require("../lib/grid")
+	local root = env.tern.json.decode(part(1, 5)).node
+	local ix = grid.index(root)
+	local a, b, c = grid.cell(ix, 5, 1).node, grid.cell(ix, 5, 2).node, grid.cell(ix, 5, 3).node
+	local runs = {{k="el", p={tag="span", class="b", text="A long bold title"}}}
+	a.p.attrs, a.p.text, a.c = {["data-flow"]="text"}, nil, {{k="el", p={tag="span"}, c=runs}}
+	b.p.text, c.p.text = nil, nil
+	grid.spill_edit(ix, 5, 1)
+	assert(has(a.c[1], "xa32") and a.c[1].c == runs)
+	b.c = {{k="el",p={tag="span",key="draft",class="op-dirty-value",text="B entry"}}}
+	grid.spill_edit(ix, 5, 2)
+	assert(not has(a.c[1], "xp") and has(b.c[1], "xa16"))
+	ix.col_head[2].p.class = "xh w192"
+	grid.spill_column(ix, 2)
+	assert(not has(a.c[1], "xp"), "a resized occupied cell still blocks the spill")
+	b.c = nil
+	grid.spill_edit(ix, 5, 2)
+	assert(has(a.c[1], "xb3") and has(a.c[1], "xa16") and a.c[1].c == runs)
+	ix.col_head[3].p.class = "xh w64"
+	grid.spill_column(ix, 3)
+	assert(has(a.c[1], "xb4"), "a resized blank changes the clipped paint width")
+	assert(grid.text(grid.cell(ix, 5, 1)) == "A long bold title" and grid.text(grid.cell(ix, 5, 2)) == "")
+end
+
 -- ── the block: click, crosshair switch kept in kv, arrows across parts, copy ───────────────
 do
 	local env = fake.new()

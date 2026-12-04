@@ -19,6 +19,7 @@ export type Index = {
 	at: { [number]: { [number]: Cell } }, -- visible Excel row → column → covering cell
 	col_head: { [number]: { [string]: any } },
 	row_head: { [number]: { [string]: any } },
+	flow_rows: { [number]: boolean }, -- rows with text that can paint into neighbouring blanks
 	marked: { [{ [string]: any }]: string | false }, -- marked node → its class before marking
 }
 
@@ -58,6 +59,7 @@ function M.index(root: { [string]: any }): Index?
 		at = {},
 		col_head = {},
 		row_head = {},
+		flow_rows = {},
 		marked = {},
 	}
 	local children = grid.c or {}
@@ -94,6 +96,8 @@ function M.index(root: { [string]: any }): Index?
 		local end_i = math.min(ri + rs - 1, #ix.rows)
 		local end_j = math.min(ci + cs - 1, #ix.cols)
 		local cell: Cell = { node = child, r = r, c = c, r2 = ix.rows[end_i], c2 = ix.cols[end_j] }
+		local flow = p.attrs and p.attrs["data-flow"]
+		if flow == "text" or flow == "styled-text" then ix.flow_rows[r] = true end
 		if rs == 1 and cs == 1 then
 			ix.at[r][c] = cell
 		else
@@ -106,6 +110,85 @@ function M.index(root: { [string]: any }): Index?
 		end
 	end
 	return ix
+end
+
+-- The file renderer and the draft painter share a coordinate's text. Only the child span
+-- may extend past its track; its extra width is the sum of contiguous, unstyled blank tracks.
+-- Reading the current draft here also handles deleting an original blocker and undoing it.
+local function flow_state(cell: Cell?): (boolean, boolean) -- accepts paint, emits paint
+	if not cell or cell.r ~= cell.r2 or cell.c ~= cell.c2 then return false, false end
+	local node = cell.node
+	local p = node.p
+	local flow = p.attrs and p.attrs["data-flow"]
+	if flow == "fixed" then return false, false end
+	local child = node.c and node.c[1]
+	if child and child.p.key == "draft" then
+		local filled = child.p.text ~= ""
+		return not filled and flow ~= "styled" and flow ~= "styled-text", filled
+	end
+	return flow == nil and not p.text and not child, flow == "text" or flow == "styled-text"
+end
+
+local function update_paint(ix: Index, r: number, col_i: number)
+	local line = ix.at[r]
+	local node = line[ix.cols[col_i]].node
+	local extra = 0
+	for i = col_i + 1, #ix.cols do
+		local c = ix.cols[i]
+		if not flow_state(line[c]) then break end
+		local width = string.match(ix.col_head[c].p.class, "%f[^%s%z]w(%d+)%f[%s%z]")
+		extra += if width then tonumber(width) :: number else 16
+	end
+	local span = node.c and node.c[1]
+	if not span then
+		if extra == 0 then return end
+		span = { k = "el", p = { tag = "span", text = node.p.text } }
+		node.c, node.p.text = { span }, nil
+	end
+	local p = span.p
+	local base = if p.key == "draft" then "op-dirty-value" else nil
+	if extra == 0 then p.class = base; return end
+	local cls = if base then base .. " xp" else "xp"
+	local a, b, d = extra % 64, extra // 64 % 64, extra // 4096
+	if a > 0 then cls ..= " xa" .. a end
+	if b > 0 then cls ..= " xb" .. b end
+	if d > 0 then cls ..= " xd" .. d end
+	p.class = cls
+end
+
+local function update_left(ix: Index, r: number, col_i: number)
+	local line = ix.at[r]
+	for i = col_i - 1, 1, -1 do
+		local blank, source = flow_state(line[ix.cols[i]])
+		if source then update_paint(ix, r, i) end
+		if not blank then break end
+	end
+end
+
+-- A changed width matters only to the nearest source on the left of a receiving cell.
+-- The source's own width and every row height are already handled by CSS.
+function M.spill_column(ix: Index, c: number)
+	local i = ix.col_at[c]
+	if not i or i == 1 then return end
+	for r in ix.flow_rows do
+		if flow_state(ix.at[r][c]) then update_left(ix, r, i) end
+	end
+end
+
+function M.spill_edit(ix: Index, r: number, c: number)
+	local i = ix.col_at[c]
+	local line = ix.at[r]
+	if not i or not line then return end
+	local _, source = flow_state(line[c])
+	if source then
+		ix.flow_rows[r] = true
+		update_paint(ix, r, i)
+	else
+		local cell = line[c]
+		local child = cell and cell.node.c and cell.node.c[1]
+		if child and child.p.key == "draft" then child.p.class = "op-dirty-value" end
+	end
+	if ix.flow_rows[r] then update_left(ix, r, i) end
 end
 
 -- What a click on node `id` selects: its key after the last dot.

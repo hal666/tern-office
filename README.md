@@ -43,6 +43,8 @@ Click a spreadsheet cell to select it, use the arrow keys to move or `Ctrl+C` to
 
 In the native spreadsheet preview, drag the **right edge of a column letter** or the **bottom edge of a row number** to resize it. Click the middle of the header to select as before. Sizes follow their sheet across pages and tab switches in this pane; they are not written to the workbook.
 
+Long text can extend into empty cells on its right without merging them. If A2’s text extends into B2, double-clicking B2 still edits B2. Entering a value in B2 clips A2’s text at the column edge.
+
 ## Editing a Word document (`.docx`)
 
 Double-click the text you want to change, or select its paragraph and press `F2`. Body text, headings and ordinary text in table cells are editable. `Enter` accepts the change; `Shift+Enter` inserts a line break **inside the same paragraph**. `Esc` cancels the current input.

@@ -212,17 +212,28 @@ impl Plan {
         if frozen >= vrows.len() || frozen * 2 > rpp {
             frozen = 0;
         }
-        // A part holds at most `rpp` rows and about PART_NODES nodes: each row is a header cell
-        // plus one div per column, and every rich-text cell adds a span and one per run.
+        // Each plain paint span consumes at least one blank track. Dense string tables need
+        // no extra spans; rich values always need a wrapper plus their runs.
         let row_weight = |i: usize| -> usize {
             let mut w = 1 + nv;
             let m = row_meta[i];
             if m != NONE {
+                let mut plain = 0;
+                let mut occupied = 0;
                 for c in sh.cells_of(&sh.rows[m as usize]) {
-                    if let Val::Rich(ri) = c.val {
-                        w += 1 + sh.rich.get(ri as usize).map_or(0, |runs| runs.len());
+                    if vcol_of.get(c.col as usize).copied().unwrap_or(NONE) == NONE { continue; }
+                    if c.val != Val::Empty { occupied += 1; }
+                    match c.val {
+                        Val::Rich(ri) => w += 1 + sh.rich.get(ri as usize).map_or(0, |runs| runs.len()),
+                        Val::Shared(i) => match ctx.strings.rich(i) {
+                            Some(runs) => w += 1 + runs.len(),
+                            None => plain += 1,
+                        },
+                        Val::Text(..) => plain += 1,
+                        _ => {}
                     }
                 }
+                w += plain.min(nv - occupied);
             }
             w
         };
@@ -428,7 +439,7 @@ impl Plan {
                 real[tl] = if m.r0 < min_r {
                     1
                 } else if self.vrows[disp[k0].0] == m.r0 && self.vcols[c0] == m.c0 {
-                    0
+                    3 // Real merge anchor, including a merge clipped to a single visible cell.
                 } else {
                     ovr.insert(tl, (m.r0, m.c0));
                     2
@@ -483,64 +494,45 @@ impl Plan {
                     ci += 1;
                     continue;
                 }
-                let mut rspan = rs[g] as usize;
-                let mut cspan = cs[g] as usize;
-                let merged = rspan > 1 || cspan > 1;
+                let rspan = rs[g] as usize;
+                let cspan = cs[g] as usize;
                 let cell = if cellref[g] == NONE { None } else { Some(&cells[cellref[g] as usize]) };
                 let xf = xf_at(k, ci);
                 let val = match real[g] {
-                    0 => cell.map_or(Val::Empty, |c| c.val),
+                    0 | 3 => cell.map_or(Val::Empty, |c| c.val),
                     1 => Val::Empty,
                     _ => ovr.get(&g).and_then(|&(r, c)| find_cell(sh, r, c)).map_or(Val::Empty, |c| c.val),
                 };
                 buf.clear();
                 let (kind, color, runs) = render_val(ctx, val, xf, &mut buf);
 
-                // Text spills into the empty cells to its right.
-                if !merged
-                    && kind == Vk::Text
-                    && !xf.wrap
-                    && matches!(xf.halign, HAlign::General | HAlign::Left)
-                    && xf.borders[RIGHT].is_none()
-                {
-                    let need = text_width(&buf, xf.font_px);
-                    let mut have = self.col_px[ci] - CELL_PAD;
-                    let mut j = 1;
-                    while need > have && ci + j < nv {
-                        let g2 = g + j;
-                        let blank = rs[g2] == 1
-                            && cs[g2] == 1
-                            && (cellref[g2] == NONE || cells[cellref[g2] as usize].val == Val::Empty)
-                            && !xf_at(k, ci + j).visible();
-                        if !blank {
+                // A paint run can cover neighbouring blank tracks but never owns them. Use the
+                // entire available run, not an estimated number of glyphs: the pane can resize
+                // columns without rereading the workbook and rich runs can have their own fonts.
+                let can_flow = real[g] == 0 && !xf.wrap && matches!(xf.halign, HAlign::General | HAlign::Left)
+                    && xf.borders[RIGHT].is_none();
+                let text_flow = can_flow && kind == Vk::Text && ci + 1 < nv;
+                let mut extra = 0u32; // sum of adjacent blank tracks, in native 4px width units
+                if text_flow {
+                    for j in ci + 1..nv {
+                        let p = k * nv + j;
+                        if rs[p] == 0 || real[p] != 0 || grid[p] != 0 || xf_at(k, j).visible()
+                            || (cellref[p] != NONE && cells[cellref[p] as usize].val != Val::Empty)
+                            || (!self.links.is_empty() && self.links.contains_key(&link_key(row_no, self.vcols[j])))
+                        {
                             break;
                         }
-                        have += self.col_px[ci + j];
-                        j += 1;
-                    }
-                    if j > 1 {
-                        cspan = j;
-                        for i in 1..j {
-                            rs[g + i] = 0;
-                        }
+                        extra += (quant(self.col_px[j]) / 4.0) as u32;
                     }
                 }
-                rspan = rspan.max(1);
-
-                // Text still wider than its cell is clipped there, as Excel does: pin the cell to
-                // its columns' width (so the column can't grow to fit it) and keep the whole text
-                // as the tooltip.
-                let mut clip_px = 0.0;
-                if !xf.wrap && kind == Vk::Text {
+                let clipped = !xf.wrap && kind == Vk::Text && {
                     let need = match runs {
                         Some(rs) => rs.iter().map(|r| text_width(&r.text, xf.font_px)).sum(),
                         None => text_width(&buf, xf.font_px),
                     };
-                    let span_px: f64 = self.col_px[ci..(ci + cspan).min(nv)].iter().sum();
-                    if need > span_px - CELL_PAD {
-                        clip_px = span_px;
-                    }
-                }
+                    let span_px: f64 = self.col_px[ci..ci + cspan].iter().copied().map(quant).sum();
+                    need > span_px + 4.0 * extra as f64 - CELL_PAD
+                };
 
                 // Classes.
                 cls.clear();
@@ -648,12 +640,26 @@ impl Plan {
                 o.push_str(r#",{"k":"el","p":{"tag":"div","class":""#);
                 o.push_str(cls.trim_start());
                 let _ = write!(o, r#"","key":"{}:{}","actions":{{"click":"c","dblclick":"edit-cell"}}"#, row_no, self.vcols[ci] + 1);
-                if !buf.is_empty() {
+                // The pane only needs non-default occupancy rules when a draft opens or closes
+                // a gap. An ordinary number or empty cell needs no extra metadata.
+                let styled = grid[g] != 0 || xf.visible() || link.is_some();
+                let flow = match (can_flow, text_flow, styled) {
+                    (false, _, _) => Some("fixed"),
+                    (_, true, true) => Some("styled-text"),
+                    (_, true, false) => Some("text"),
+                    (_, _, true) => Some("styled"),
+                    _ if val != Val::Empty && buf.is_empty() && runs.is_none() => Some("value"),
+                    _ => None,
+                };
+                if let Some(flow) = flow {
+                    let _ = write!(o, r#","attrs":{{"data-flow":"{flow}"}}"#);
+                }
+                if extra == 0 && !buf.is_empty() {
                     o.push_str(r#","text":""#);
                     push_text(o, &buf, xf.wrap);
                     o.push('"');
                 }
-                if clip_px > 0.0 {
+                if clipped {
                     o.push_str(r#","title":""#);
                     match runs {
                         Some(rs) => {
@@ -671,9 +677,23 @@ impl Plan {
                     o.push('"');
                 }
                 o.push('}');
+                if extra != 0 || runs.is_some() {
+                    // A single flex item keeps rich runs together. Only the text paint, never
+                    // the keyed grid item, has the additional width.
+                    o.push_str(r#","c":[{"k":"el","p":{"tag":"span""#);
+                    if extra != 0 {
+                        o.push_str(r#","class":"xp"#);
+                        for (shift, prefix) in [(0, "xa"), (6, "xb"), (12, "xd")] {
+                            let n = (extra >> shift) & 63;
+                            if n != 0 {
+                                let _ = write!(o, " {prefix}{n}");
+                            }
+                        }
+                        o.push('"');
+                    }
+                }
                 if let Some(runs) = runs {
-                    // The cell is a flex column: one span keeps all runs on one line.
-                    o.push_str(r#","c":[{"k":"el","p":{"tag":"span"},"c":["#);
+                    o.push_str(r#"},"c":["#);
                     let mut firstrun = true;
                     for r in runs {
                         if !firstrun {
@@ -689,6 +709,10 @@ impl Plan {
                         o.push_str(r#""}}"#);
                     }
                     o.push_str("]}]");
+                } else if extra != 0 {
+                    o.push_str(r#","text":""#);
+                    push_text(o, &buf, false);
+                    o.push_str(r#""}}]"#);
                 }
                 o.push('}');
                 ci += cspan;
@@ -720,7 +744,7 @@ fn render_val<'a>(ctx: &'a Ctx, val: Val, xf: &Xf, buf: &mut String) -> (Vk, Opt
         (if buf.is_empty() { Vk::Empty } else { Vk::Text }, color, None)
     };
     match val {
-        Val::Empty => (Vk::Empty, None, None),
+        Val::Empty | Val::UncachedFormula => (Vk::Empty, None, None),
         Val::Num(v) => {
             let c = fmt.number(v, ctx.date1904, buf);
             (Vk::Num, c, None)
@@ -1111,31 +1135,61 @@ mod tests {
 <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"/><c r="C1"/><c r="D1" t="s"><v>1</v></c><c r="E1" t="s"><v>1</v></c></row>
 <row r="2"><c r="A2" t="s"><v>0</v></c><c r="B2" s="2"/><c r="C2" t="s"><v>1</v></c></row>
 <row r="3"><c r="A3" s="7" t="s"><v>0</v></c><c r="B3"/><c r="C3"><v>1</v></c></row>
-<row r="4"><c r="A4" t="s"><v>1</v></c><c r="B4"><v>1</v></c><c r="E4"><v>1</v></c></row></sheetData>"#),
+<row r="4"><c r="A4" t="s"><v>1</v></c><c r="B4"><f t="shared" ref="B4:B5" si="0">E4</f><v>1</v></c><c r="E4"><v>1</v></c></row>
+<row r="5"><c r="A5" t="s"><v>0</v></c><c r="B5"><f t="shared" si="0"/></c></row>
+<row r="6"><c r="A6" t="s"><v>0</v></c><c r="B6" s="1"/></row></sheetData>"#),
             &sst,
         );
         let v = render(&f, 0);
         let r = rows(&v);
-        // 40 chars × 14.67 × 0.55 ≈ 322 px: A+B+C (64 each → 192, +D) — spills until D (non-empty)
+        // Real A:E keep their own widths, keys and actions. A's non-interactive text paint
+        // may extend by B+C (32 width units), not into the occupied D.
         let c1 = cells(&r[1]);
-        assert!(has(c1[0], "gs3"), "{}", class(c1[0]));
-        assert_eq!(c1.len(), 3);
-        // still wider than A:C, so it is clipped there: pinned to their width, full text as tooltip
-        assert!(has(c1[0], "w48"), "{}", class(c1[0]));
+        for (i, cell) in c1.iter().enumerate() {
+            assert_eq!(key(cell), format!("1:{}", i + 1));
+            assert!(has(cell, "w16") && !class(cell).contains("gs"));
+            assert_eq!(cell["p"]["actions"]["dblclick"], "edit-cell");
+        }
+        assert_eq!(c1.len(), 5);
+        assert_eq!(text(&c1[0]["c"][0]), long);
+        assert!(has(&c1[0]["c"][0], "xp") && has(&c1[0]["c"][0], "xa32"));
         assert_eq!(c1[0]["p"]["title"], long.as_str());
-        assert_eq!(key(c1[1]), "1:4");
-        // a filled neighbour blocks the spill; the text is clipped to A
+        assert!(c1[1]["c"].is_null() && text(c1[1]).is_empty());
+        // A styled B blocks the text even if empty. Wrapped / right aligned A stays in A.
         let c2 = cells(&r[2]);
-        assert!(!class(c2[0]).contains("gs"));
-        assert_eq!(c2.len(), 5);
-        assert!(has(c2[0], "w16"), "{}", class(c2[0]));
-        // wrapped / right aligned text never spills
+        assert_eq!(text(c2[0]), long);
+        assert!(c2[0]["c"].is_null());
+        assert_eq!(c2[1]["p"]["attrs"]["data-flow"], "styled");
         let c3 = cells(&r[3]);
-        assert!(!class(c3[0]).contains("gs"));
-        // short text stays in its cell: one column wide, no tooltip
+        assert_eq!(text(c3[0]), long);
+        assert!(has(c3[0], "ww") && c3[0]["c"].is_null());
         let c4 = cells(&r[4]);
-        assert!(has(c4[0], "w16") && !class(c4[0]).contains("gs"), "{}", class(c4[0]));
+        assert_eq!(text(c4[0]), "短");
         assert!(c4[0]["p"].get("title").is_none());
+        let c5 = cells(&r[5]);
+        assert_eq!(text(c5[0]), long); // neither the native painter nor later resizes can use B5
+        assert!(c5[0]["c"].is_null() && text(c5[1]).is_empty() && c5[1]["c"].is_null());
+        assert_eq!(c5[1]["p"]["attrs"]["data-flow"], "value");
+        let c6 = cells(&r[6]);
+        assert_eq!(text(c6[0]), long); // even a font-only style blocks paint into a blank B6
+        assert!(c6[0]["c"].is_null());
+    }
+
+    #[test]
+    fn rich_paint_stops_at_a_blank_merge_and_keeps_run_formatting() {
+        let f = fx(
+            &ws(r#"<sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row></sheetData>
+                <mergeCells><mergeCell ref="C1:D1"/></mergeCells>"#),
+            r#"<sst><si><r><rPr><b/></rPr><t>Long bold title</t></r><r><t> and its suffix</t></r></si></sst>"#,
+        );
+        let v = render(&f, 0);
+        let c = cells(&rows(&v)[1]);
+        assert_eq!(c.iter().map(|n| key(n)).collect::<Vec<_>>(), ["1:1", "1:2", "1:3"]);
+        assert!(has(c[2], "gs2"));
+        let paint = &c[0]["c"][0];
+        assert!(has(paint, "xp") && has(paint, "xa16"));
+        assert!(has(&paint["c"][0], "b"));
+        assert_eq!(text(&paint["c"][1]), " and its suffix");
     }
 
     #[test]

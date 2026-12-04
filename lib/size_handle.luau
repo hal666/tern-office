@@ -49,12 +49,13 @@ function M.mount(head: Node, axis: string, px: number)
 	})
 end
 
-function M.pixels(axis: string, value: any): number?
+function M.pixels(axis: string, value: any, current: number?): number?
 	local a = axes[axis]
 	if not a or type(value) ~= "table" then return nil end
 	local fraction = value[1]
 	if type(fraction) ~= "number" or not (fraction >= 0 and fraction <= 1) then return nil end
-	return math.clamp(math.round(fraction * a.total / a.step) * a.step, a.min, a.max)
+	local min = if current then math.min(current, a.min) else a.min
+	return math.clamp(math.round(fraction * a.total / a.step) * a.step, min, a.max)
 end
 
 return M

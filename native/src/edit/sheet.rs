@@ -23,6 +23,24 @@ fn range(s: &str) -> Res<Rect> {
     Ok((a,b))
 }
 fn inside((a,b): Rect, (r,c): Coord) -> bool { (a.0..=b.0).contains(&r) && (a.1..=b.1).contains(&c) }
+
+// OOXML's dimension is optional. Infer its bounds only when inserting into a gap:
+// inspecting or changing an existing cell never needs to walk the other rows' cells.
+fn used_cells(data: Node) -> Res<Rect> {
+    let mut lo = (u32::MAX, u32::MAX);
+    let mut hi = (0, 0);
+    for row in children(data).filter(|n| is(*n, "row")) {
+        let row_no: u32 = row.attribute("r").ok_or(INVALID)?.parse().map_err(|_| INVALID)?;
+        for cell in children(row).filter(|n| is(*n, "c")) {
+            let (r, c) = address(cell.attribute("r").ok_or(INVALID)?)?;
+            if r != row_no { return Err(INVALID.into()); }
+            lo = (lo.0.min(r), lo.1.min(c));
+            hi = (hi.0.max(r), hi.1.max(c));
+        }
+    }
+    if hi.0 == 0 { return Err(BLANK.into()); }
+    Ok((lo, hi))
+}
 fn reference((row,mut col): Coord) -> String {
     let mut b = [0u8;3];
     let mut pos = 3;
@@ -165,7 +183,7 @@ pub(super) fn plan(s:&str, inputs:&Inputs, styles:&[bool], shared:impl FnOnce(&H
     if !is(root,"worksheet") {return Err(INVALID.into());}
     restrictions(root,inputs)?;
     let data=only(root,"sheetData")?;
-    let dimension=children(root).find(|n|is(*n,"dimension")).map(|n|range(n.attribute("ref").ok_or(INVALID)?)).transpose()?;
+    let mut dimension=children(root).find(|n|is(*n,"dimension")).map(|n|range(n.attribute("ref").ok_or(INVALID)?)).transpose()?;
     let mut colstyles=Vec::new();
     for n in children(root).filter(|n|is(*n,"cols")).flat_map(children) {
         if let Some(style)=n.attribute("style") {
@@ -199,7 +217,11 @@ pub(super) fn plan(s:&str, inputs:&Inputs, styles:&[bool], shared:impl FnOnce(&H
             let (loc,value,style)=match cells.binary_search_by_key(&c,|(col,_)|*col) {
                 Ok(i)=>{let n=cells[i].1; (Location::Existing(n), old(n)?, n.attribute("s").map(style_id).transpose()?)},
                 Err(i)=>{
-                    if !dimension.is_some_and(|v|inside(v,at)) {return Err(BLANK.into());}
+                    let bounds = match dimension {
+                        Some(bounds) => bounds,
+                        None => *dimension.insert(used_cells(data)?),
+                    };
+                    if !inside(bounds, at) {return Err(BLANK.into());}
                     if let Some(spans)=row.attribute("spans") {
                         let (lo,hi)=spans.split_once(':').ok_or(INVALID)?;
                         if !(lo.parse::<u32>().map_err(|_|INVALID)?..=hi.parse::<u32>().map_err(|_|INVALID)?).contains(&c) {return Err(BLANK.into());}

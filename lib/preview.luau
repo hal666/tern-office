@@ -24,6 +24,7 @@ local function paint(view: pane.PartView, journal: editor.Journal, change: edito
 		local cell = grid.cell(view.grid, change.row, change.col)
 		if cell and cell.r == change.row and cell.c == change.col then
 			editor.paint(cell.node, view.overlays, journal, change)
+			grid.spill_edit(view.grid, cell.r, cell.c)
 		end
 	end
 end
@@ -204,10 +205,14 @@ local function resize_axis(state: State, ev: UiEvent)
 	if not kind then return end
 	local n = tonumber(digits) :: number
 	local col = kind == "h"
-	if not (if col then view.grid.col_head[n] else view.grid.row_head[n]) then return end
+	local head = if col then view.grid.col_head[n] else view.grid.row_head[n]
+	if not head then return end
 	local axis = if col then "col" else "row"
-	local px = size_handle.pixels(axis, ev.value)
-	if not px then return end
+	local current = grid_size.pixels(head, axis)
+	local px = size_handle.pixels(axis, ev.value, current)
+	-- Compare against the drawn track, including its workbook default. A drag
+	-- inside one size step must not create a persisted override or walk either part.
+	if not px or px == current then return end
 	local layout = state.layout
 	if not layout then
 		layout = { source = (state.meta :: model.Meta).revision or state.dir, sheets = {} }

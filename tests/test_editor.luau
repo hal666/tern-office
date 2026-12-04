@@ -94,6 +94,8 @@ do
 		return string.match(" " .. class .. " ", " (w%d+) ")
 	end
 	local original = width(1)
+	drag(id("h1"), 65 / 2500); drag(id("r2"), 20.5 / 625)
+	eq(b.snapshot().layout, nil, "sub-step drags do not pin otherwise untouched workbook dimensions")
 	b.action("next"); drag(id("h1"), 0.25)
 	local resized = width(6)
 	assert(resized and resized ~= original, "resizing a column changes the body cells")

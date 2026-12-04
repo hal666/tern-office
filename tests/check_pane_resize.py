@@ -55,6 +55,12 @@ def run(win, sample):
     until(lambda: win.tree(node('h2') + ' .sf-split-handle'), bool)
     win.command('click ' + node('1:1'))
     until(lambda: win.tree(node('1:1') + '.sel'), bool)
+    # A sub-step column drag should leave both cell geometry and selection alone.
+    before = rect(win, '2:2')
+    x, y, w, h = rect(win, 'h2')
+    x, y = x + w - 1, y + h / 2
+    win.command(f'down {x} {y}'); win.command(f'move {x + 1} {y}'); win.command(f'up {x + 1} {y}')
+    assert rect(win, '2:2') == before and win.tree(node('1:1') + '.sel')
     drag(win, 'col', 40, 100)
     drag(win, 'col', -24, 100)
     drag(win, 'row', 24, 100)

@@ -17,6 +17,9 @@ pub const NO_XF: u16 = u16::MAX;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Val {
     Empty,
+    /// A formula with no stored result or expression (e.g. a shared-formula follower).
+    /// It displays no text but still occupies its cell.
+    UncachedFormula,
     Num(f64),
     /// An ISO date (`t="d"`) as a serial number.
     Date(f64),
@@ -214,6 +217,7 @@ struct CellSt {
     col: u32,
     xf: u16,
     t: T,
+    formula: bool,
     inline: Option<strings::Si>,
 }
 
@@ -329,7 +333,7 @@ impl Parser<'_, '_> {
                 }
             }
             b"c" => {
-                let mut c = CellSt { col: self.next_col, xf: 0, t: T::N, inline: None };
+                let mut c = CellSt { col: self.next_col, xf: 0, t: T::N, formula: false, inline: None };
                 for a in e.attributes().with_checks(false).flatten() {
                     let v = a.value.as_ref();
                     match a.key.local_name().as_ref() {
@@ -362,7 +366,12 @@ impl Parser<'_, '_> {
                 }
             }
             b"v" if self.cell.is_some() => self.in_v = !empty,
-            b"f" if self.cell.is_some() => self.in_f = !empty,
+            b"f" => {
+                if let Some(c) = &mut self.cell {
+                    c.formula = true;
+                    self.in_f = !empty;
+                }
+            }
             b"is" if self.cell.is_some() && !empty => {
                 let si = strings::read_si(r, self.ctx, b"is");
                 if let Some(c) = &mut self.cell {
@@ -484,7 +493,7 @@ impl Parser<'_, '_> {
         let Some(row) = &self.row else { return };
         let r = row.row.r;
         if r > MAX_ROWS || c.col >= MAX_COLS {
-            if c.inline.is_some() || !self.v.trim().is_empty() || !self.f.trim().is_empty() {
+            if c.inline.is_some() || !self.v.trim().is_empty() || c.formula {
                 if r > MAX_ROWS {
                     self.sh.over_rows = self.sh.over_rows.max(r);
                 }
@@ -494,7 +503,10 @@ impl Parser<'_, '_> {
             }
             return;
         }
-        let val = self.make_val(&c);
+        let val = match self.make_val(&c) {
+            Val::Empty if c.formula => Val::UncachedFormula,
+            val => val,
+        };
         if c.xf == 0 && val == Val::Empty {
             return;
         }
@@ -715,16 +727,16 @@ mod tests {
     }
 
     #[test]
-    fn shared_formula_without_text_stays_empty() {
+    fn uncached_shared_formula_keeps_its_address_but_only_the_anchor_has_text() {
         let sh = parse_xml(
             r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
-<row r="1"><c r="A1"><f t="shared" ref="A1:A2" si="0">B1*2</f></c><c r="B1"><f t="shared" si="0"/></c></row></sheetData></worksheet>"#,
+<row r="1"><c r="A1"><f t="shared" ref="A1:B1" si="0">C1*2</f></c><c r="B1"><f t="shared" si="0"/></c></row></sheetData></worksheet>"#,
             &Rels::new(),
         );
         let c = sh.cells_of(&sh.rows[0]);
-        assert_eq!(c.len(), 1);
+        assert_eq!((c[1].col, c[1].val), (1, Val::UncachedFormula));
         let Val::Text(o, l) = c[0].val else { panic!() };
-        assert_eq!(sh.str_at(o, l), "=B1*2");
+        assert_eq!(sh.str_at(o, l), "=C1*2");
     }
 
     #[test]

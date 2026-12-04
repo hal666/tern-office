@@ -17,6 +17,10 @@ local function units(head: Node, pattern: string, fallback: number): number
 	return if n then tonumber(n) :: number else fallback
 end
 
+function M.pixels(head: Node, axis: string): number
+	return if axis == "col" then units(head, W, 16) * 4 else units(head, H, 10) * 2
+end
+
 -- grid.mark appends one class and saves its previous base. Update that base too, so the
 -- active highlight survives a drag and clearing it later doesn't undo the new dimension.
 local function set_token(ix: grid.Index, node: Node, pattern: string, token: string)
@@ -85,7 +89,12 @@ function M.apply(ix: grid.Index, sizes: Sizes, axis: string, n: number)
 	local token = if col then "w" .. (px // 4) else "h" .. (px // 2)
 	set_token(ix, head, if col then W else H, token)
 	handle.mount(head, axis, px)
-	if col then column_cells(ix, n, token, 0) else row_cells(ix, n, token) end
+	if col then
+		column_cells(ix, n, token, 0)
+		grid.spill_column(ix, n)
+	else
+		row_cells(ix, n, token)
+	end
 end
 
 function M.mount(ix: grid.Index, sizes: Sizes?)
@@ -110,6 +119,7 @@ function M.mount(ix: grid.Index, sizes: Sizes?)
 		local previous = 0
 		for _, c in changed do
 			column_cells(ix, c, "w" .. units(ix.col_head[c], W, 16), previous)
+			grid.spill_column(ix, c)
 			previous = ix.col_at[c]
 		end
 	end
@@ -121,7 +131,7 @@ function M.mount(ix: grid.Index, sizes: Sizes?)
 			set_token(ix, head, H, token)
 			row_cells(ix, r, token)
 		end
-		handle.mount(head, "row", px or units(head, H, 10) * 2)
+		handle.mount(head, "row", px or M.pixels(head, "row"))
 	end
 end
 
