@@ -115,4 +115,4 @@ python tests/check_legacy.py
 
 ## 许可与来源
 
-原生编辑器由 hal666 维护，派生自 `zerx-lab/tern-office-preview`（Copyright © 2026 zerx-lab，MIT）；Univer 适配部分使用 DreamNum 的 Apache-2.0 源码。详见[借鉴来源与许可边界](NOTICE)、[MIT 许可证](LICENSE)、[Apache-2.0 许可证](licenses/Apache-2.0)及[原生渲染器的第三方许可](bin/THIRD-PARTY-NOTICES.txt)。
+原生渲染器采用 [MIT 许可证](LICENSE)；Univer 集成中源自 Apache-2.0 项目的部分沿用 [Apache-2.0 许可证](licenses/Apache-2.0)。代码来源、原作者署名及许可范围见 [NOTICE](NOTICE)，渲染器依赖的许可见[第三方声明](bin/THIRD-PARTY-NOTICES.txt)。

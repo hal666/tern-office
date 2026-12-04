@@ -115,4 +115,4 @@ To measure **keystroke to visible glyph** in the advanced Word editor, run `node
 
 ## License
 
-The native editor is an independently maintained MIT fork of `zerx-lab/tern-office-preview` (Copyright © 2026 zerx-lab). The Univer integration adapts Apache-2.0 sources from DreamNum. See [attribution and license boundaries](NOTICE), the [MIT license](LICENSE), [Apache-2.0](licenses/Apache-2.0), and [native renderer dependencies](bin/THIRD-PARTY-NOTICES.txt).
+The native renderer is licensed under [MIT](LICENSE); the Apache-derived parts of the Univer integration are licensed under [Apache-2.0](licenses/Apache-2.0). See [NOTICE](NOTICE) for source credits and license scope, and the [third-party notices](bin/THIRD-PARTY-NOTICES.txt) for the renderer’s dependencies.
