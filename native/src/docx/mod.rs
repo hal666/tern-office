@@ -123,6 +123,8 @@ pub struct Ctx<'a> {
     /// Index of the top-level block being produced (for the outline's part lookup).
     pub block: usize,
     pub outline_on: bool,
+    /// Main-story offsets covered by protected OOXML ranges; None outside an editable story.
+    pub blocked_edits: Option<std::collections::HashSet<usize>>,
     /// Heading level (1–9) of the paragraph last produced at top level, 0 if none.
     pub heading: u8,
     /// Width available to content, px.
@@ -251,10 +253,22 @@ fn rel_part(rels: &Rels, suffix: &str) -> Option<String> {
     rels.values().find(|r| !r.external && r.kind.ends_with(suffix)).map(|r| r.target.clone())
 }
 
-pub fn render(pkg: &mut Package, out: &mut Out) -> Result<Value, String> {
+pub fn render(pkg: &mut Package, out: &mut Out, source: Option<(&std::path::Path, &str)>) -> Result<Value, String> {
+    use crate::edit::word;
     let main = pkg.main().to_string();
-    let text = pkg.text(&main).ok_or("找不到文档正文部件")?;
-    let doc = roxmltree::Document::parse_with_options(&text, xml::OPTS).map_err(|e| format!("文档正文解析失败: {e}"))?;
+    let candidate = source.map(|(path, _)| word::preview_body(path));
+    let (text, checking, mut readonly) = match candidate {
+        Some(Ok(text)) => (text, true, None),
+        other => (pkg.text(&main).ok_or("找不到文档正文部件")?, false, other.and_then(Result::err)),
+    };
+    // Render and address the same DOM. A strict editing check must never prevent read-only preview.
+    let preview = || roxmltree::Document::parse_with_options(&text, xml::OPTS).map_err(|e| format!("文档正文解析失败: {e}"));
+    let (doc, blocked_edits) = if checking {
+        match word::editable_body(&text) {
+            Ok((doc, blocked)) => (doc, Some(blocked)),
+            Err(reason) => { readonly = Some(reason); (preview()?, None) }
+        }
+    } else { (preview()?, None) };
     let rels = pkg.rels(&main)?;
     let theme = rel_part(&rels, "/theme").and_then(|p| pkg.text(&p)).map(|t| Theme::parse(&t)).unwrap_or_default();
     let styles_text = rel_part(&rels, "/styles").and_then(|p| pkg.text(&p));
@@ -287,6 +301,7 @@ pub fn render(pkg: &mut Package, out: &mut Out) -> Result<Value, String> {
         outline: Vec::new(),
         block: 0,
         outline_on: true,
+        blocked_edits,
         heading: 0,
         avail: first_geom.content_width(),
         tbl: None,
@@ -332,6 +347,7 @@ pub fn render(pkg: &mut Package, out: &mut Out) -> Result<Value, String> {
     let mut head: Vec<Block> = Vec::new();
     let mut foot: Vec<Block> = Vec::new();
     cx.outline_on = false;
+    cx.blocked_edits = None;
     cx.avail = first_geom.content_width();
     if let Some(s) = sect0 {
         if let Some(nodes) = cx.header_footer(s, "headerReference") {
@@ -437,13 +453,16 @@ pub fn render(pkg: &mut Package, out: &mut Out) -> Result<Value, String> {
         });
     }
 
-    Ok(json!({
+    let mut meta = json!({
         "kind": "docx",
         "title": title,
         "parts": parts_meta,
         "outline": outline,
         "notes": notes,
-    }))
+    });
+    if let Some(reason) = readonly { meta["readonlyReason"] = json!(reason); }
+    else if let Some((_, revision)) = source { meta["revision"] = json!(revision); }
+    Ok(meta)
 }
 
 fn mk_block(node: Node, sec: usize) -> Block {

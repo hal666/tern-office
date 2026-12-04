@@ -59,7 +59,7 @@ fn render_path(path: &std::path::Path) -> Rendered {
     let dir = path.parent().unwrap().join("out");
     let mut pkg = Package::open(path).unwrap();
     let mut out = Out::new(dir.clone());
-    let meta = render(&mut pkg, &mut out).unwrap();
+    let meta = render(&mut pkg, &mut out, None).unwrap();
     let parts = meta["parts"]
         .as_array()
         .unwrap()

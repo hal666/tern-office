@@ -3,20 +3,22 @@
 --
 -- The bundled Windows x64 renderer (run through tern.process.run) turns the file into part files of
 -- view nodes in <data>/cache; the block shows one part at a time and sends the part's pictures
--- as blobs. In revisioned .xlsx sheets a selected cell takes text (including IME / paste);
--- Enter / Tab commit to the in-memory journal. Only Save and Save As write a workbook.
+-- as blobs. For revisioned .docx/.xlsx files, the editor stages inspected paragraph / cell
+-- text in a local journal. Only Save and Save As write a file.
 
 local editor = require("./lib/editor")
 local grid = require("./lib/grid")
 local model = require("./lib/model")
 local native = require("./lib/native")
 local view = require("./lib/view")
+local word = require("./lib/word")
 
 -- tern.kv key of the crosshair switch, shared by every block and kept across restarts.
 local CROSS_KEY = "crosshair"
 
 type State = view.State
 local panes: { [number]: State } = setmetatable({}, { __mode = "v" }) :: any
+local next_gen = 0
 
 -- Whether pane `pane` still runs this block.
 local function running(state: State, pane: number): boolean
@@ -27,6 +29,22 @@ local function running(state: State, pane: number): boolean
 		end
 	end
 	return false
+end
+
+local function repaint(state: State, change: editor.Change)
+	if change.paragraph ~= nil then
+		local p = state.word and state.word[change.paragraph]
+		if p then editor.paint(p.node, state.overlays, state.journal, change) end
+	else
+		local meta, ix = state.meta, state.grid
+		local sheet = meta and meta.sheets and meta.sheets[state.sheet]
+		if ix and sheet and sheet.name == change.sheet then
+			local cell = grid.cell(ix, change.row, change.col)
+			if cell and cell.r == change.row and cell.c == change.col then
+				editor.paint(cell.node, state.overlays, state.journal, change)
+			end
+		end
+	end
 end
 
 -- Loads the current part's nodes and sends its pictures; on failure shows the error.
@@ -71,14 +89,13 @@ local function load_part(state: State, cx: BlockCx)
 	state.node_key = "s" .. state.sheet .. "-" .. part.file
 	state.node = node
 	state.grid = if meta.kind == "xlsx" then grid.index(node) else nil
+	local word_part = meta.kind == "docx" and view.revision(state) ~= nil
+	state.word = if word_part then word.index(node) else nil
+	state.paragraph = nil
+	if word_part then state.node_key ..= "-v" .. state.gen end
 	table.clear(state.overlays)
-	if state.grid and state.journal.count > 0 and not view.conflict(state) then
-		local sheet = (meta.sheets :: { model.Sheet })[state.sheet].name
-		for _, change in state.journal.entries do
-			if change.sheet == sheet then
-				editor.paint(state.grid, state.overlays, state.journal, sheet, change.row, change.col)
-			end
-		end
+	if (state.grid or state.word) and not view.conflict(state) then
+		for _, change in state.journal.entries do repaint(state, change) end
 	end
 	if state.grid then
 		local sel = state.sel
@@ -104,8 +121,9 @@ local function render(state: State, cx: BlockCx)
 		state.phase, state.error = "error", "没有指定文件：从文件面板选择「Open with Office 预览」，或在终端运行 tern open 文件.docx"
 		return
 	end
-	state.gen += 1
-	local gen = state.gen
+	next_gen += 1
+	local gen = next_gen
+	state.gen = gen
 	state.loading = true
 	if state.phase ~= "ready" then
 		state.phase = "render"
@@ -245,17 +263,9 @@ local function editable(state: State): boolean
 		and view.revision(state) ~= nil and not view.conflict(state)
 end
 
-local function new_field(state: State, text: string): editor.Field
+local function new_field(state: State, text: string, multiline: boolean?): editor.Field
 	state.field_seq += 1
-	return editor.field("input" .. state.field_seq, text)
-end
-
-local function repaint(state: State, change: editor.Change)
-	local meta = state.meta
-	local sheet = meta and meta.sheets and meta.sheets[state.sheet]
-	if sheet and sheet.name == change.sheet then
-		editor.paint(state.grid, state.overlays, state.journal, change.sheet, change.row, change.col)
-	end
+	return editor.field("input" .. state.gen .. "-" .. state.field_seq, text, multiline)
 end
 
 -- Commit against the inspected address and baseline, never the current selection.
@@ -265,16 +275,16 @@ local function finish(state: State, cx: BlockCx): boolean
 	if not d.field then
 		-- An empty F2 inspection may be abandoned by a click. Don't lose typed input.
 		if d.seed ~= nil or #d.queue > 0 then
-			cx:toast("info", "正在校验单元格，请稍候，或按 Esc 取消输入。")
+			cx:toast("info", "正在读取原文，请稍候，或按 Esc 取消输入。")
 			return false
 		end
 	else
 		local text = d.field.text
-		if text ~= d.original and string.sub(text, 1, 1) == "=" then
+		if d.target.paragraph == nil and text ~= d.original and string.sub(text, 1, 1) == "=" then
 			cx:toast("error", "轻编辑不支持输入公式。请修改输入，或按 Esc 取消。")
 			return false
 		end
-		local change = { sheet = d.sheet, row = d.row, col = d.col, original = d.original :: string, text = text }
+		local change = editor.change(d.target, d.original :: string, text)
 		if editor.commit(state.journal, change) then repaint(state, change) end
 	end
 	state.draft = nil
@@ -292,23 +302,32 @@ end
 local handle_key: (State, Key, BlockCx) -> boolean
 
 local function begin_edit(state: State, cx: BlockCx, seed: string?, clear: boolean?): boolean
-	local ix, sel, rev = state.grid, state.sel, view.revision(state)
-	if not editable(state) or not ix or not sel or sel.kind ~= "cell" or not rev then return false end
-	local cell = grid.cell(ix, sel.r, sel.c)
-	if not cell or (seed and not editor.single(seed, cx)) then return false end
-	local sheet = ((state.meta :: model.Meta).sheets :: { model.Sheet })[state.sheet].name
-	local d: editor.Draft = { sheet = sheet, row = cell.r, col = cell.c, seed = seed, queue = {}, original = nil, field = nil }
+	local rev = view.revision(state)
+	if not editable(state) or not rev then return false end
+	local target: editor.Target
+	if state.paragraph then
+		local p = state.paragraph
+		target = { paragraph = p.offset, label = word.label(state.part, p) }
+	else
+		local ix, sel = state.grid, state.sel
+		if not ix or not sel or sel.kind ~= "cell" then return false end
+		local cell = grid.cell(ix, sel.r, sel.c)
+		if not cell or (seed and not editor.single(seed, cx)) then return false end
+		local sheet = ((state.meta :: model.Meta).sheets :: { model.Sheet })[state.sheet].name
+		target = { sheet = sheet, row = cell.r, col = cell.c }
+	end
+	local d: editor.Draft = { target = target, seed = seed, queue = {}, original = nil, field = nil }
 	state.draft = d
 	local gen = state.gen
-	local launch_error = native.inspect(state.path, rev, sheet, d.row, d.col, function(raw, err)
+	local function inspected(raw: string?, err: string?)
 		if state.draft ~= d or state.gen ~= gen or not running(state, cx.pane) then return end
 		if raw == nil then
 			state.draft = nil
-			cx:toast("error", "无法编辑 " .. grid.address(d.row, d.col), err)
+			cx:toast("error", "无法编辑 " .. editor.address(target), err)
 		else
-			local pending = editor.get(state.journal, sheet, d.row, d.col)
+			local pending = editor.get(state.journal, target)
 			d.original = raw
-			d.field = new_field(state, seed or (pending and pending.text) or raw)
+			d.field = new_field(state, seed or (pending and pending.text) or raw, target.paragraph ~= nil)
 			if clear then finish(state, cx) end
 			-- Includes fast Enter/Tab, so following keys go to the right cell even if
 			-- that starts a second asynchronous inspection.
@@ -316,7 +335,9 @@ local function begin_edit(state: State, cx: BlockCx, seed: string?, clear: boole
 			table.clear(d.queue)
 		end
 		cx:render()
-	end)
+	end
+	local launch_error = if target.paragraph ~= nil then native.inspect_word(state.path, rev, target.paragraph, inspected)
+		else native.inspect(state.path, rev, target.sheet, target.row, target.col, inspected)
 	if launch_error then
 		state.draft = nil
 		cx:toast("error", launch_error)
@@ -328,8 +349,9 @@ local function save_file(state: State, cx: BlockCx, destination: string?): boole
 	local rev = view.revision(state)
 	if not editable(state) or not rev or not finish(state, cx) then return false end
 	if destination then
-		if not string.match(destination, "%S") or string.lower(string.sub(destination, -5)) ~= ".xlsx" then
-			cx:toast("error", "请输入新的 .xlsx 文件路径；不会覆盖已有文件。")
+		local ext = "." .. (state.meta :: model.Meta).kind
+		if not string.match(destination, "%S") or string.lower(string.sub(destination, -5)) ~= ext then
+			cx:toast("error", "请输入新的 " .. ext .. " 文件路径；不会覆盖已有文件。")
 			return true
 		end
 	elseif state.journal.count == 0 then
@@ -338,13 +360,15 @@ local function save_file(state: State, cx: BlockCx, destination: string?): boole
 	end
 	local gen = state.gen
 	state.saving = true
-	local launch_error = native.save(state.path, rev, destination, editor.payload(state.journal), function(ok, err)
+	local save = if (state.meta :: model.Meta).kind == "docx" then native.save_word else native.save
+	local launch_error = save(state.path, rev, destination, editor.payload(state.journal), function(ok, err)
 		if state.gen ~= gen or not running(state, cx.pane) then return end
 		state.saving = false
 		if ok then
 			if destination then state.path, state.name = destination, model.basename(destination) end
 			state.journal, state.destination, state.review = editor.journal(nil), nil, nil
 			state.phase, state.meta, state.grid, state.node = "render", nil, nil, nil
+			state.word, state.paragraph = nil, nil
 			table.clear(state.blobs)
 			cx:toast("success", "已保存 " .. state.name)
 			render(state, cx)
@@ -362,7 +386,7 @@ end
 
 local function save_as(state: State, cx: BlockCx): boolean
 	if not editable(state) or not finish(state, cx) then return false end
-	state.destination = new_field(state, string.sub(state.path, 1, -6) .. " - 副本.xlsx")
+	state.destination = new_field(state, string.sub(state.path, 1, -6) .. " - 副本." .. (state.meta :: model.Meta).kind)
 	return true
 end
 
@@ -387,7 +411,7 @@ local function review_action(state: State, act: string?, cx: BlockCx)
 	end
 end
 
--- Return nil only when a key belongs to the preview rather than the spreadsheet editor.
+-- Return nil only when a key belongs to the preview, not the active editor.
 local function edit_key(state: State, k: Key, cx: BlockCx): boolean?
 	local d, dest, name = state.draft, state.destination, k.name
 	-- Desktop Tern reports its platform primary shortcut as `meta` even on Windows.
@@ -421,6 +445,10 @@ local function edit_key(state: State, k: Key, cx: BlockCx): boolean?
 		return save_file(state, cx, nil)
 	end
 	if d and d.field then
+		if d.target.paragraph ~= nil then
+			if name == "enter" and not k.shift then return finish(state, cx) end
+			return editor.type_key(d.field, k, cx)
+		end
 		if name == "enter" or name == "tab" then
 			if finish(state, cx) then
 				local delta = if k.shift then -1 else 1
@@ -433,6 +461,7 @@ local function edit_key(state: State, k: Key, cx: BlockCx): boolean?
 	if primary and (name == "z" or name == "y") then
 		return history(state, name == "y" or k.shift == true)
 	end
+	if state.paragraph and name == "f2" and not k.ctrl and not k.meta and not k.alt then return begin_edit(state, cx, nil) end
 	local sel = state.sel
 	if not sel or sel.kind ~= "cell" or k.ctrl or k.meta or k.alt then return nil end
 	if name == "f2" then return begin_edit(state, cx, nil) end
@@ -469,6 +498,7 @@ local doc: BlockDef<State> = {
 			gen = 0,
 			grid = nil,
 			sel = nil,
+			word = nil, paragraph = nil,
 			cross = select(2, pcall(tern.kv.get, CROSS_KEY)) == true,
 			journal = editor.journal(saved and saved.journal),
 			overlays = {}, draft = nil, destination = nil, field_seq = 0, focus_id = nil,
@@ -513,6 +543,11 @@ local doc: BlockDef<State> = {
 			local dc = if name == "right" then 1 elseif name == "left" then -1 else 0
 			return move(state, cx, dr, dc)
 		elseif name == "escape" then
+			if state.paragraph then
+				word.mark(state.paragraph, nil)
+				state.paragraph = nil
+				return true
+			end
 			return if state.sel then choose(state, nil) else false
 		elseif ch == "h" and state.grid then
 			return toggle_cross(state)
@@ -602,14 +637,26 @@ local doc: BlockDef<State> = {
 		elseif act == "review" then
 			if finish(state, cx) and state.journal.count > 0 then state.review = editor.review(state.journal) end
 			return
+		elseif act == "word-select" or act == "word-edit" then
+			local ix, id = state.word, ev.id
+			if not ix or not id or not editable(state) then return end
+			local prefix = (if state.outline then "main.split." else "main.") .. state.node_key .. "."
+			if string.sub(id, 1, #prefix) ~= prefix then return end
+			local offset = string.match(id, "%.wp(%d+)$") or string.match(id, "%.wp(%d+)%.")
+			local p = if offset then ix[tonumber(offset) :: number] else nil
+			if not p or (state.draft and p == state.paragraph) or not finish(state, cx) then return end
+			word.mark(state.paragraph, p)
+			state.paragraph = p
+			if act == "word-edit" then begin_edit(state, cx, nil) end
+			return
 		elseif act == "c" or act == "edit-cell" then
 			local id = ev.id
 			local prefix = "main." .. state.node_key .. "."
-			if not id or string.sub(id, 1, #prefix) ~= prefix then return end
+			if not state.grid or not id or string.sub(id, 1, #prefix) ~= prefix then return end
 			local hit = grid.hit(id)
 			if hit then
 				local d = state.draft
-				if d and hit.kind == "cell" and hit.r == d.row and hit.c == d.col then return end
+				if d and d.target.paragraph == nil and hit.kind == "cell" and hit.r == d.target.row and hit.c == d.target.col then return end
 				if not finish(state, cx) then return end
 				choose(state, hit)
 				if act == "edit-cell" then begin_edit(state, cx, nil) end

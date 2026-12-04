@@ -5,6 +5,7 @@
 local editor = require("./editor")
 local grid = require("./grid")
 local model = require("./model")
+local word = require("./word")
 
 local M = {}
 
@@ -26,6 +27,8 @@ export type State = {
 	gen: number,
 	grid: grid.Index?, -- sheet parts: the cells by row / column, for selection
 	sel: grid.Sel?,
+	word: word.Index?,
+	paragraph: word.Paragraph?,
 	cross: boolean, -- crosshair over the active cell's row and column
 	journal: editor.Journal,
 	overlays: editor.Overlays,
@@ -116,8 +119,8 @@ end
 
 function M.revision(state: State): string?
 	local meta = state.meta
-	return if meta and meta.kind == "xlsx" and string.lower(string.sub(state.path, -5)) == ".xlsx"
-		then meta.revision else nil
+	if not meta or (meta.kind ~= "xlsx" and meta.kind ~= "docx") or meta.readonlyReason then return nil end
+	return if string.lower(string.sub(state.path, -5)) == "." .. meta.kind then meta.revision else nil
 end
 
 function M.conflict(state: State): boolean
@@ -127,21 +130,25 @@ end
 local function edit_bar(state: State): Node
 	local items: { Node } = {}
 	local j, draft, dest = state.journal, state.draft, state.destination
+	local is_word = state.meta ~= nil and state.meta.kind == "docx"
+	local ext = if is_word then ".docx" else ".xlsx"
 	if M.conflict(state) then
-		table.insert(items, ui.el("span", { class = "op-edit-status", text = "原文件版本已变更；保留了 " .. j.count .. " 个未保存单元格，未套用。" }))
-		table.insert(items, btn("复制更改", "recover", "复制旧版本的工作表、坐标和输入值"))
+		table.insert(items, ui.el("span", { class = "op-edit-status", text = "原文件版本已变更；保留了 " .. j.count .. " 项未保存修改，未套用。" }))
+		table.insert(items, btn("复制更改", "recover", "复制原版本的修改位置和输入值"))
 		table.insert(items, btn("修改 " .. j.count .. " 项 / 审阅", "review", "审阅原版本的未保存修改"))
 	elseif dest or draft then
 		local f = M.field(state)
-		local label = if dest then "另存为" else grid.address((draft :: editor.Draft).row, (draft :: editor.Draft).col)
+		local label = if dest then "另存为" else editor.address((draft :: editor.Draft).target)
 		table.insert(items, ui.el("span", { class = "op-edit-label", text = label }))
 		if f then
-			table.insert(items, ui.node("input", {
+			table.insert(items, ui.node(if f.multiline then "editor" else "input", {
 				key = f.key, text = f.text, cursor = f.cursor, anchor = f.anchor, grow = 1,
-				variant = "field", aria = if dest then "新 .xlsx 文件的完整路径" else label .. " 的原始输入",
-				placeholder = if dest then "输入未使用的 .xlsx 路径" else "输入值",
+				variant = "field", aria = if dest then "新 " .. ext .. " 文件的完整路径" else label .. " 的原始输入",
+				maxLines = if f.multiline then 6 else nil,
+				placeholder = if dest then "输入未使用的 " .. ext .. " 路径" elseif f.multiline then "输入段落文字" else "输入值",
 			}))
-			table.insert(items, btn(if dest then "写入新文件" else "确定", "apply", if dest then "另存为，不覆盖已有文件" else "确认此单元格的输入（Enter）", state.saving))
+			if f.multiline then table.insert(items, muted("Enter 确定 · Shift+Enter 段内换行")) end
+			table.insert(items, btn(if dest then "写入新文件" else "确定", "apply", if dest then "另存为，不覆盖已有文件" else "确认输入（Enter）", state.saving))
 		else
 			table.insert(items, ui.el("span", { class = "op-edit-status", text = "正在读取原始值…" }))
 		end
@@ -152,19 +159,24 @@ local function edit_bar(state: State): Node
 			local meta = state.meta :: model.Meta
 			table.insert(items, ui.el("span", { class = "op-edit-status", text = "只读 · " .. (meta.readonlyReason or "此格式仅支持预览") }))
 		else
-			local selected = state.sel ~= nil and state.sel.kind == "cell"
+			local selected = state.paragraph ~= nil or (state.sel ~= nil and state.sel.kind == "cell")
 			local busy = state.saving or state.loading
 			if j.count > 0 then
 				table.insert(items, btn("修改 " .. j.count .. " 项 / 审阅", "review", "查看原值、新值，或放弃修改", busy))
 			else
-				table.insert(items, ui.el("span", { class = "op-edit-status", text = "已打开 · 未修改" }))
+				local status = "已打开 · 未修改"
+				if is_word then
+					status = if state.word and next(state.word) then "单击正文段落选择，双击编辑" else "本部分没有可编辑的段落"
+				end
+				table.insert(items, ui.el("span", { class = "op-edit-status", text = status }))
 			end
 			if state.saving then table.insert(items, muted("正在保存…")) end
-			table.insert(items, btn("编辑", "begin-edit", "编辑所选单元格（F2 或双击）；直接键入可替换", not selected or busy))
+			if state.paragraph then table.insert(items, muted(word.label(state.part, state.paragraph))) end
+			table.insert(items, btn("编辑", "begin-edit", if is_word then "编辑所选段落（F2 或双击）" else "编辑所选单元格（F2 或双击）；直接键入可替换", not selected or busy))
 			table.insert(items, btn("撤销", "undo", "撤销上次更改（Ctrl+Z）", #j.undo == 0 or busy))
 			table.insert(items, btn("重做", "redo", "重做更改（Ctrl+Y）", #j.redo == 0 or busy))
 			table.insert(items, btn("保存", "save-file", "将更改写入当前文件（Ctrl+S）", j.count == 0 or busy))
-			table.insert(items, btn("另存为…", "save-as", "写入新 .xlsx 文件（F12 或 Ctrl+Shift+S）", busy))
+			table.insert(items, btn("另存为…", "save-as", "写入新 " .. ext .. " 文件（F12 或 Ctrl+Shift+S）", busy))
 		end
 	end
 	return ui.el("div", { key = "edit", class = "op-edit-tools" }, items)
@@ -254,9 +266,7 @@ local function dock(state: State, meta: model.Meta): Node
 	table.insert(children, btn("+", "zoom=1", "放大（+）"))
 	table.insert(children, btn("↻", "reload", "重新加载（r）"))
 
-	local rows = { ui.row(children) }
-	if meta.kind == "xlsx" or M.conflict(state) then table.insert(rows, edit_bar(state)) end
-	return ui.col(rows)
+	return ui.col({ ui.row(children), edit_bar(state) })
 end
 
 local function review_layer(state: State, review: editor.Review): Node
@@ -265,7 +275,7 @@ local function review_layer(state: State, review: editor.Review): Node
 	local first = (review.page - 1) * editor.PAGE + 1
 	for i = first, math.min(first + editor.PAGE - 1, #review.items) do
 		local c = review.items[i]
-		local address = c.sheet .. "!" .. grid.address(c.row, c.col)
+		local address = editor.address(c, true)
 		table.insert(nodes, ui.el("div", { key = "change" .. i, class = "op-review-change" }, {
 			ui.el("span", { class = "op-review-address", text = address, title = address }),
 			ui.el("span", { class = "op-review-value", text = if c.original == "" then "（空）" else c.original, title = "原值：" .. c.original }),
@@ -285,7 +295,7 @@ local function review_layer(state: State, review: editor.Review): Node
 			table.insert(buttons, btn("下一页", "review-next", "下一页", review.page == pages))
 		end
 		if M.conflict(state) then table.insert(nodes, muted("原文件版本不一致，不能将这组修改写入当前文件。")) end
-		table.insert(buttons, btn("保存修改", "review-save", "将这组修改保存到当前工作簿", state.saving or state.loading or state.phase ~= "ready" or M.conflict(state)))
+		table.insert(buttons, btn("保存修改", "review-save", "将这组修改保存到当前文件", state.saving or state.loading or state.phase ~= "ready" or M.conflict(state)))
 		table.insert(buttons, btn("放弃全部修改", "review-discard", "放弃前需要确认", state.saving))
 		table.insert(buttons, btn("返回", "review-close", "关闭审阅，保留修改（Esc）", state.saving))
 	end

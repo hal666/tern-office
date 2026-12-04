@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-在 Tern 中打开 Word 文档和 Excel 工作簿，无需安装 Microsoft Office。**PDF 仍由 Tern 的内置查看器打开**；此插件只处理下表列出的 Office 格式。
+在 Tern 中直接打开本机 Word 和 Excel 文件，改 `.docx` 段落或 `.xlsx` 单元格。不需要安装 Office、转换格式或运行额外服务。**PDF 由 Tern 内置查看器打开**。
 
 ![Excel 预览：合并单元格、数字格式、负数红字、选中格与十字高亮](assets/xlsx.png)
 
@@ -30,13 +30,21 @@ tern plugin install github.com/hal666/tern-office-preview
 
 点击单元格后，可用方向键移动，按 `Ctrl+C` 复制。再次打开未修改的文档时，渲染器会复用磁盘缓存。
 
+## 编辑 Word 文档（`.docx`）
+
+双击想改的文字，或单击选中段落后按 `F2`。正文、标题、表格单元格中的普通文字都可以改。`Enter` 确认，`Shift+Enter` 在**同一段内**换行，`Esc` 取消本次输入。
+
+点击「审阅」看修改前后的文字。`Ctrl+Z` / `Ctrl+Y` 撤销或重做草稿；`Ctrl+S` 保存原件，`Ctrl+Shift+S` 或 `F12` 另存为新的 `.docx`。插件直接修改文档中的文字，不会按预览画面重建文件。图片、页眉、页脚和其他未修改的部件会保留。原文件版本变化时拒绝覆盖。
+
+适合改错字、改标题、改表格里的说明，不是排版编辑器：不能插入表格、调整样式或编辑页眉页脚、域和修订内容。受保护文档、含宏文件和模板只读。
+
 ## 编辑 `.xlsx` 工作簿
 
 单击选中普通单元格。**直接输入**会替换内容；**双击或按 `F2`** 则从原值开始编辑。`Enter` 确认并下移，`Tab` 确认并右移，配合 `Shift` 反向移动。`Esc` 取消本次输入；`Delete` 清空；`Ctrl+Z` / `Ctrl+Y` 撤销或重做尚未保存的修改。
 
 修改先留在窗格中。审阅时可查看工作表、地址和修改前后的值。`Ctrl+S` 保存原文件；`Ctrl+Shift+S` 另存为新的 `.xlsx`，不会覆盖已有的同名文件。原文件在其他程序中被修改后，插件会拒绝过期写入。不会运行宏或重新计算公式；相关公式的结果以 WPS / Excel 重新计算后为准。
 
-本功能只改普通 `.xlsx` 表格范围内的文本和数字，不插入行列；输入 `00123` 保留前导零，`=1+2` 不会创建公式。公式单元格、受保护内容和不支持安全回写的对象只读。`.xls`、宏工作簿和 Word 继续使用原来的预览方式。
+本功能只改普通 `.xlsx` 表格范围内的文本和数字，不插入行列；`00123` 保留前导零，输入 `=1+2` 等新公式会被拒绝。公式单元格、受保护内容和不支持安全回写的对象只读。`.xls` 和宏工作簿仍只支持预览。
 
 草稿审阅的交互参考 [DSH × Univer Office](https://github.com/dream-num/dsh-univer-office)；这是 Tern 原生实现，不包含其代码、Pro SDK、许可证密钥或服务。
 
@@ -72,6 +80,8 @@ tern plugin install github.com/hal666/tern-office-preview
 
 ```powershell
 python tests/check_output.py tests/fixtures/sample.docx tests/fixtures/sample.xlsx tests/fixtures/sample.xls
+python tests/check_edit.py
+python tests/check_word_edit.py
 ```
 
 对比两个版本：`python tests/bench_renderer.py old.exe bin/windows/office-preview.exe`。脚本先检查渲染内容一致，再分别测量无预览缓存和有预览缓存时的渲染器进程耗时中位数，不含 Tern 绘制窗格的时间。

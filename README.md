@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-Open Word documents and Excel workbooks in Tern without installing Microsoft Office. **PDF files open in Tern's built-in viewer**; this plugin handles only the Office formats listed below.
+Open local Word documents and Excel workbooks directly in Tern. Edit `.docx` paragraphs and `.xlsx` cells without installing Office, converting the file, or running a separate service. **PDF files open in Tern's built-in viewer**.
 
 ![Excel preview in Tern: merged title, number formats, red negatives, cell selection with crosshair highlight](assets/xlsx.png)
 
@@ -30,13 +30,21 @@ Click a file in Tern's Files panel, drop it onto a pane's split target, choose T
 
 Click a spreadsheet cell to select it, use the arrow keys to move or `Ctrl+C` to copy. Unchanged documents reuse the renderer's disk cache.
 
+## Editing a Word document (`.docx`)
+
+Double-click the text you want to change, or select its paragraph and press `F2`. Body text, headings and ordinary text in table cells are editable. `Enter` accepts the change; `Shift+Enter` inserts a line break **inside the same paragraph**. `Esc` cancels the current input.
+
+Use the review control to compare the original and edited text. `Ctrl+Z` / `Ctrl+Y` undo or redo pending edits. `Ctrl+S` saves the original; `Ctrl+Shift+S` or `F12` writes a new `.docx`. The writer edits text in place in the document XML, not by rebuilding the document from its preview. Images, headers, footers and unrelated parts are retained. A failed save or a newer version of the original is not silently overwritten.
+
+This is text correction, not a page-layout editor: inserting tables, changing styles, editing headers/footers or editing fields and tracked content is outside its scope. Protected documents, macro-enabled files and templates are previews only.
+
 ## Editing an `.xlsx` workbook
 
 Select an ordinary cell and type to replace it, or double-click / press `F2` to edit its raw value. `Enter` accepts and moves down; `Tab` accepts and moves right; `Shift` reverses the direction. `Esc` cancels the current input. `Delete` clears a cell. `Ctrl+Z` / `Ctrl+Y` undo or redo pending changes.
 
 Edits stay in the pane until you save. Review changes by sheet and address, with before/after values. `Ctrl+S` saves the original; `Ctrl+Shift+S` writes a new `.xlsx` without overwriting another file. A changed source is not overwritten. The plugin neither runs macros nor calculates formulas; reopen in WPS or Excel to recalculate dependent results.
 
-Light editing covers text and numeric values in the existing grid, not row/column insertion. Leading zeros are preserved; input such as `=1+2` never creates a formula. Formula cells, protected content and constructs that cannot be safely rewritten are read-only. Legacy `.xls`, macro workbooks and Word remain previews.
+Light editing covers text and numeric values in the existing grid, not row/column insertion. Leading zeros are preserved; new formula input such as `=1+2` is rejected. Formula cells, protected content and constructs that cannot be safely rewritten are read-only. Legacy `.xls` and macro workbooks remain previews.
 
 The draft review interaction is inspired by [DSH × Univer Office](https://github.com/dream-num/dsh-univer-office). This native Tern implementation does not ship its code, Pro SDKs, license keys or services.
 
@@ -72,6 +80,8 @@ The [Windows workflow](.github/workflows/renderers.yml) checks Word, modern Exce
 
 ```powershell
 python tests/check_output.py tests/fixtures/sample.docx tests/fixtures/sample.xlsx tests/fixtures/sample.xls
+python tests/check_edit.py
+python tests/check_word_edit.py
 ```
 
 To compare builds: `python tests/bench_renderer.py old.exe bin/windows/office-preview.exe`. It checks that the rendered output matches, then reports median native process times with an empty and a populated preview cache. These times do not include Tern drawing the pane.

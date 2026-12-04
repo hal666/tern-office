@@ -105,7 +105,8 @@
 	padding: 3px 0;
 }
 
-[data-surface='plugin.office-preview.doc'] .op-edit-tools .sf-input {
+[data-surface='plugin.office-preview.doc'] .op-edit-tools .sf-input,
+[data-surface='plugin.office-preview.doc'] .op-edit-tools .sf-editor {
 	flex: 1 1 14em;
 	min-width: 6em;
 }
@@ -120,6 +121,21 @@
 	border-bottom: 2px dotted #217346;
 	min-width: 6px;
 	white-space: pre;
+}
+
+[data-surface='plugin.office-preview.doc'] .op-word-selected {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+
+[data-surface='plugin.office-preview.doc'] .op-word-value {
+	border-bottom: 2px dotted var(--accent);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+[data-surface='plugin.office-preview.doc'] .op-word-value:empty::after {
+	content: "\00a0";
 }
 
 [data-surface='plugin.office-preview.doc'] .op-review-change {

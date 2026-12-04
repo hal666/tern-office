@@ -114,3 +114,106 @@ fn stale_and_save_as_collision_leave_both_destinations_untouched() {
     save(&path,request(&path,Some(&clean),vec![])).unwrap();
     assert_eq!(fs::read(clean).unwrap(),bytes);
 }
+
+// UTF-8 BOM, an alternate namespace prefix and an unconventional settings relationship.
+// These are valid inputs for which byte offsets or hardcoded settings paths can go wrong.
+const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+fn word_fixture(path:&Path,body:&str,settings:&str,types:&str,rels:&str) {
+    let mut z=ZipWriter::new(File::create(path).unwrap());
+    let mut entry=|name:&str,s:&str| {z.start_file(name,SimpleFileOptions::default()).unwrap();z.write_all(s.as_bytes()).unwrap();};
+    let ct="http://schemas.openxmlformats.org/package/2006/content-types";
+    let pkg="http://schemas.openxmlformats.org/package/2006/relationships";
+    entry("[Content_Types].xml",&format!(r#"<Types xmlns="{ct}"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/options/prefs.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>{types}</Types>"#));
+    entry("_rels/.rels",&format!(r#"<Relationships xmlns="{pkg}"><Relationship Id="a" Type="{R}/officeDocument" Target="word/document.xml"/></Relationships>"#));
+    entry("word/_rels/document.xml.rels",&format!(r#"<Relationships xmlns="{pkg}"><Relationship Id="x" Type="{R}/settings" Target="../options/prefs.xml"/>{rels}</Relationships>"#));
+    entry("options/prefs.xml",&format!(r#"<q:settings xmlns:q="{W}">{settings}</q:settings>"#));
+    entry("word/document.xml",&format!("\u{feff}<?xml version='1.0' encoding='UTF-8'?><q:document xmlns:q='{W}'><q:body>{body}</q:body></q:document>"));
+    entry("unrelated.xml","<!-- Preserve both this exact data and its ZIP member. --><extra/>");
+    z.finish().unwrap();
+}
+fn word_keys(path:&Path)->Vec<usize> {
+    let s=part(path,"word/document.xml"); let d=xml(s.trim_start_matches('\u{feff}')).unwrap();
+    d.descendants().filter(|n|n.has_tag_name((W,"p"))).map(|n|n.range().start).collect()
+}
+fn inspect_word(path:&Path,key:usize)->Res<String> {
+    word::inspect(path,serde_json::from_value(serde_json::json!({"revision":crate::revision(path)?,"paragraph":key})).unwrap())
+}
+fn word_save(path:&Path,dest:Option<&Path>,changes:&[(usize,&str)])->word::Save {
+    let changes: Vec<_>=changes.iter().map(|(key,text)| serde_json::json!({"paragraph":key,"text":text})).collect();
+    serde_json::from_value(serde_json::json!({"revision":crate::revision(path).unwrap(),"destination":dest,"changes":changes})).unwrap()
+}
+#[test]
+fn word_rich_runs_table_cells_and_empty_paragraphs_roundtrip_without_rewriting_neighbors() {
+    let dir=Folder::new(); let path=dir.0.join("正文.docx"); let dest=dir.0.join("new.DOCX");
+    let left="<q:r><q:t xml:space='preserve'>起点&#x20;</q:t></q:r>";
+    let right="<q:r><q:rPr><q:i/></q:rPr><q:t xml:space='preserve'> 末𐐀</q:t></q:r>";
+    let heading=format!("<q:p q:rsidR='00112233'><q:pPr><q:pStyle q:val='Heading1'/></q:pPr>{left}<q:r><q:rPr><q:b/></q:rPr><q:t>中间</q:t></q:r>{right}</q:p>");
+    let tail="<q:p><q:r><q:t>untouched &amp; exact</q:t></q:r></q:p>";
+    word_fixture(&path,&format!("{heading}<q:tbl><q:tr><q:tc><q:p><q:r><q:rPr><q:u/></q:rPr></q:r></q:p></q:tc></q:tr></q:tbl><q:p/>{tail}"),"","","");
+    let keys=word_keys(&path); let before=fs::read(&path).unwrap();
+    assert_eq!(inspect_word(&path,keys[0]).unwrap(),"起点 中间 末𐐀");
+    assert!(inspect_word(&path,keys[0]+3).is_err()); // selector is BOM-less, never implicitly adjusted
+    word::save(&path,word_save(&path,Some(&dest),&[(keys[0],"起点 新<&\t\r\n行 末𐐀"),(keys[1]," 表内 "),(keys[2],"新段")])).unwrap();
+    assert_eq!(fs::read(&path).unwrap(),before); assert_eq!(part(&path,"unrelated.xml"),part(&dest,"unrelated.xml"));
+    let result=part(&dest,"word/document.xml"); assert!(result.starts_with('\u{feff}'));
+    for raw in [left,right,tail] {assert!(result.contains(raw));}
+    let d=xml(result.trim_start_matches('\u{feff}')).unwrap();
+    let bold=d.descendants().find(|n|n.has_tag_name((W,"b"))).unwrap().parent_element().unwrap().parent_element().unwrap();
+    assert!(children(bold).any(|n|n.has_tag_name((W,"tab")))); assert!(children(bold).any(|n|n.has_tag_name((W,"br"))));
+    assert_eq!(children(bold).filter(|n|n.has_tag_name((W,"t"))).filter_map(|n|n.text()).collect::<String>(),"新<&行");
+    let after=word_keys(&dest);
+    for (key,text) in after.iter().zip(["起点 新<&\t\n行 末𐐀"," 表内 ","新段","untouched & exact"]) { assert_eq!(inspect_word(&dest,*key).unwrap(),text); }
+    let stale=word_save(&dest,None,&[(after[0],"old snapshot")]);
+    word::save(&dest,word_save(&dest,None,&[(after[0],"")])).unwrap();
+    assert_eq!(inspect_word(&dest,after[0]).unwrap(),"");
+    assert!(word::save(&dest,stale).is_err());
+    assert!(word::save(&path,word_save(&path,Some(&dest),&[])).is_err());
+    assert!(word::save(&path,word_save(&path,Some(&dir.0.join("copy.xlsx")),&[])).is_err());
+}
+#[test]
+fn word_rejects_special_selectors_atomically_but_keeps_unrelated_plain_text_editable() {
+    let dir=Folder::new(); let path=dir.0.join("ranges.docx");
+    let body=r#"<q:p><q:r><q:t>safe</q:t></q:r></q:p>
+        <q:p><q:r><q:fldChar q:fldCharType="begin"/></q:r></q:p><q:p><q:r><q:t>computed result</q:t></q:r></q:p><q:p><q:r><q:fldChar q:fldCharType="end"/></q:r></q:p>
+        <q:bookmarkStart q:id="0" q:name="marked"/><q:p><q:r><q:t>marked</q:t></q:r></q:p><q:bookmarkEnd q:id="0"/>
+        <q:sdt><q:sdtPr><q:lock q:val="sdtContentLocked"/></q:sdtPr><q:sdtContent><q:p/></q:sdtContent></q:sdt>
+        <q:tbl><q:tr><q:tc><q:tcPr><q:vMerge/></q:tcPr><q:p/></q:tc></q:tr></q:tbl>
+        <q:p><q:r><q:drawing/></q:r></q:p><q:p><q:r><q:br q:type="page"/></q:r></q:p>"#;
+    word_fixture(&path,body,"","",""); let keys=word_keys(&path); let original=fs::read(&path).unwrap();
+    assert_eq!(inspect_word(&path,keys[0]).unwrap(),"safe");
+    for &k in &keys[1..] {
+        assert!(inspect_word(&path,k).is_err());
+        assert!(word::save(&path,word_save(&path,None,&[(keys[0],"oops"),(k,"unsafe")])).is_err());
+    }
+    assert_eq!(fs::read(&path).unwrap(),original);
+    for (b,setting,ct,rel) in [
+        (body,"<q:documentProtection q:edit='readOnly' q:enforcement='1'/>","",""),
+        (body,"<q:writeProtection q:recommended='1'/>","",""),
+        (body,"<q:trackRevisions/>","",""),
+        ("<q:p/><q:ins><q:p/></q:ins>","","",""),
+        (body,"","<Override PartName='/unrelated.xml' ContentType='application/vnd.ms-office.vbaProject'/>",""),
+        (body,"","","<Relationship Id='sig' Type='http://schemas.openxmlformats.org/package/2006/relationships/digital-signature/origin' Target='../unrelated.xml'/>")
+    ] {
+        word_fixture(&path,b,setting,ct,rel);
+        assert!(word::preview_body(&path).and_then(|text|word::editable_body(&text).map(|_|())).is_err());
+        let protected=fs::read(&path).unwrap();
+        assert!(word::save(&path,word_save(&path,None,&[(word_keys(&path)[0],"no")])).is_err());
+        assert_eq!(fs::read(&path).unwrap(),protected);
+    }
+}
+
+#[test]
+fn word_edits_wps_documents_with_explicitly_disabled_protection_without_removing_the_setting() {
+    let dir = Folder::new();
+    let path = dir.0.join("wps.docx");
+    let settings = "<q:documentProtection q:enforcement='0'/>";
+    let cursor = "<q:bookmarkStart q:id='0' q:name='_GoBack'/><q:bookmarkEnd q:id='0'/>";
+    word_fixture(&path, &format!("<q:p>{cursor}<q:r><q:t>初稿</q:t></q:r></q:p>"), settings, "", "");
+    let key = word_keys(&path)[0];
+    assert_eq!(inspect_word(&path, key).unwrap(), "初稿");
+    let before = part(&path, "options/prefs.xml");
+    word::save(&path, word_save(&path, None, &[(key, "已核对")])).unwrap();
+    assert_eq!(inspect_word(&path, key).unwrap(), "已核对");
+    assert_eq!(part(&path, "options/prefs.xml"), before);
+    assert!(part(&path, "word/document.xml").contains(cursor));
+}

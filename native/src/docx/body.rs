@@ -481,6 +481,11 @@ impl Ctx<'_> {
                 continue;
             }
             let node = build_p(&p_cls, &pc, if first { lead.take().unwrap_or_default() } else { Vec::new() }, items);
+            let node = if n_groups == 1 && self.blocked_edits.as_ref().is_some_and(|skip| !skip.contains(&p.range().start))
+                && crate::edit::word::editable_paragraph(p) {
+                node.prop("key", format!("wp{}", p.range().start))
+                    .prop("actions", serde_json::json!({"click":"word-select","dblclick":"word-edit"}))
+            } else { node };
             out.push(node);
             if brk {
                 out.push(pbr());

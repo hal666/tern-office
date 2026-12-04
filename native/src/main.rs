@@ -27,7 +27,9 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 /// Bumped whenever the output for the same input changes, so stale caches are not reused.
-pub const RENDER_VERSION: u32 = 3;
+pub const RENDER_VERSION: u32 = 4;
+/// v0.5.0 stored this value in every Excel draft's revision. A UI/cache upgrade isn't a file edit.
+const SOURCE_STAMP_SCHEME: u32 = 3;
 /// Cache entries kept; older ones are deleted after each fresh render.
 const CACHE_KEEP: usize = 24;
 
@@ -35,12 +37,13 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = match args.first().map(String::as_str) {
         Some("render") => cmd_render(&args[1..]),
-        Some(command @ ("inspect" | "save")) if args.len() == 2 => {
+        Some(command @ ("inspect" | "save" | "inspect-word" | "save-word")) if args.len() == 2 => {
             let path = Path::new(&args[1]);
-            let reply = if command == "inspect" {
-                request().and_then(|req| edit::inspect(path, req)).map(|text| json!({"ok": true, "text": text}))
-            } else {
-                request().and_then(|req| edit::save(path, req)).map(|()| json!({"ok": true}))
+            let reply = match command {
+                "inspect" => request().and_then(|req| edit::inspect(path, req)).map(|text| json!({"ok": true, "text": text})),
+                "inspect-word" => request().and_then(|req| edit::word::inspect(path, req)).map(|text| json!({"ok": true, "text": text})),
+                "save-word" => request().and_then(|req| edit::word::save(path, req)).map(|()| json!({"ok": true})),
+                _ => request().and_then(|req| edit::save(path, req)).map(|()| json!({"ok": true})),
             };
             match reply {
                 Ok(value) => { println!("{value}"); 0 }
@@ -56,7 +59,7 @@ fn main() {
             0
         }
         _ => {
-            eprintln!("usage: office-preview render <file> --cache <dir> | inspect <xlsx> | save <xlsx> | css | version");
+            eprintln!("usage: office-preview render <file> --cache <dir> | inspect|save <xlsx> | inspect-word|save-word <docx> | css | version");
             2
         }
     };
@@ -95,7 +98,7 @@ fn fail(msg: &str) -> i32 {
     1
 }
 
-/// Use the ZIP directory's member checksums for editable workbooks: file size and
+/// Use the ZIP directory's member checksums for editable files: file size and
 /// mtime alone can match a different version copied over the original.
 fn source(path: &Path) -> Result<(String, Option<pkg::Package>), String> {
     let md = std::fs::metadata(&path).map_err(|e| format!("无法读取 {}: {e}", path.display()))?;
@@ -108,8 +111,8 @@ fn source(path: &Path) -> Result<(String, Option<pkg::Package>), String> {
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let stamp = fnv1a(format!("{}\0{}\0{}\0{}", path.display(), md.len(), mtime, RENDER_VERSION).as_bytes());
-    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("xlsx")) {
+    let stamp = fnv1a(format!("{}\0{}\0{}\0{}", path.display(), md.len(), mtime, SOURCE_STAMP_SCHEME).as_bytes());
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("xlsx") || e.eq_ignore_ascii_case("docx")) {
         let package = pkg::Package::open(path)?;
         Ok((format!("{:016x}", package.revision_stamp(stamp)?), Some(package)))
     } else {
@@ -125,7 +128,8 @@ pub(crate) fn revision(file: &Path) -> Result<String, String> {
 /// Renders `file` into the cache (or finds it there) and returns the entry's directory and meta.
 pub fn render(file: &Path, cache: &Path) -> Result<(PathBuf, Value), String> {
     let path = std::fs::canonicalize(file).map_err(|e| format!("无法打开 {}: {e}", file.display()))?;
-    let (key, package) = source(&path)?;
+    let (revision, package) = source(&path)?;
+    let key = format!("v{RENDER_VERSION}-{revision}");
     let dir = cache.join(&key);
     let meta_path = dir.join("meta.json");
     if let Ok(text) = std::fs::read_to_string(&meta_path) {
@@ -142,7 +146,7 @@ pub fn render(file: &Path, cache: &Path) -> Result<(PathBuf, Value), String> {
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(tmp.join("img")).map_err(|e| format!("无法写入缓存: {e}"))?;
 
-    let result = render_into(&path, &tmp, package, &key);
+    let result = render_into(&path, &tmp, package, &revision);
     let meta = match result {
         Ok(meta) => meta,
         Err(e) => {
@@ -161,21 +165,23 @@ pub fn render(file: &Path, cache: &Path) -> Result<(PathBuf, Value), String> {
     Ok((dir, meta))
 }
 
-fn render_into(path: &Path, dir: &Path, package: Option<pkg::Package>, key: &str) -> Result<Value, String> {
+fn render_into(path: &Path, dir: &Path, package: Option<pkg::Package>, revision: &str) -> Result<Value, String> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let mut out = out::Out::new(dir.to_path_buf());
     let mut meta = if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("xls")) {
         xlsx::render_xls(path, &mut out)?
     } else {
-        let editing = package.is_some();
         let mut package = match package { Some(p) => p, None => pkg::Package::open(path)? };
         match package.kind() {
-            pkg::Kind::Docx => docx::render(&mut package, &mut out)?,
+            pkg::Kind::Docx => {
+                let source = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("docx")).then_some((path, revision));
+                docx::render(&mut package, &mut out, source)?
+            }
             pkg::Kind::Xlsx => {
                 let mut meta = xlsx::render(&mut package, &mut out)?;
-                if editing {
+                if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("xlsx")) {
                     match edit::eligible(path) {
-                        Ok(()) => meta["revision"] = json!(key),
+                        Ok(()) => meta["revision"] = json!(revision),
                         Err(reason) => meta["readonlyReason"] = json!(reason),
                     }
                 }

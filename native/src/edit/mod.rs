@@ -1,8 +1,9 @@
-//! Value-only OOXML editing. The native boundary validates the snapshot and every edit
+//! Light OOXML editing. The native boundary validates the snapshot and every edit
 //! independently of preview JSON. Unchanged ZIP members never pass through an XML serializer.
 mod package;
 mod sheet;
 mod transaction;
+pub(crate) mod word;
 #[cfg(test)]
 mod tests;
 
@@ -27,10 +28,10 @@ type Patch = (Range<usize>, String);
 
 const X: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-const INVALID: &str = "工作簿结构不受支持或不完整，请使用 WPS 或 Excel 另存为普通 .xlsx 后重试";
+const INVALID: &str = "Office 文件结构不受支持或不完整，请使用 WPS 或 Office 另存为普通文档后重试";
 fn xml(s: &str) -> Res<Document<'_>> {
     Document::parse_with_options(s, ParsingOptions { allow_dtd: false, nodes_limit: 1_000_000 })
-        .map_err(|e| format!("无法安全解析工作簿 XML：{e}"))
+        .map_err(|e| format!("无法安全解析 Office XML：{e}"))
 }
 fn children<'a,'i>(n: Node<'a,'i>) -> impl Iterator<Item=Node<'a,'i>> { n.children().filter(Node::is_element) }
 fn is(n: Node, name: &str) -> bool { n.has_tag_name((X, name)) }
@@ -70,7 +71,7 @@ fn apply<W: Write>(w: &mut W, s: &str, patches: &mut [Patch]) -> Res<()> {
     }
     w.write_all(s.get(last..).ok_or(INVALID)?.as_bytes()).map_err(ioerr)
 }
-fn ioerr(e: impl std::fmt::Display) -> String { format!("读写工作簿失败：{e}") }
+fn ioerr(e: impl std::fmt::Display) -> String { format!("读写文件失败：{e}") }
 fn check_revision(path: &Path, expected: &str) -> Res<()> {
     if expected.is_empty() || crate::revision(path)? != expected {
         return Err("源文件已更改，请重新打开预览后再编辑".into());
@@ -83,12 +84,12 @@ fn coord(row: u32, col: u32) -> Res<Coord> {
 }
 
 pub(crate) fn eligible(path: &Path) -> Res<()> {
-    let source = transaction::source(path, false)?;
+    let source = transaction::source(path, "xlsx")?;
     package::Book::open(&source)?.editable_sheet()
 }
 
 pub(crate) fn inspect(path: &Path, request: Inspect) -> Res<String> {
-    let source = transaction::source(path, false)?;
+    let source = transaction::source(path, "xlsx")?;
     check_revision(path, &request.revision)?;
     let mut book = package::Book::open(&source)?;
     let mut inputs = Inputs::new();
@@ -100,7 +101,7 @@ pub(crate) fn inspect(path: &Path, request: Inspect) -> Res<String> {
 
 pub(crate) fn save(path: &Path, request: Save) -> Res<()> {
     let dest = request.destination.as_deref().map(Path::new);
-    if let Some(d) = dest { transaction::xlsx_name(d)?; }
+    if let Some(d) = dest { transaction::name(d,"xlsx")?; }
     if (request.changes.is_empty() && dest.is_none()) || request.changes.len() > 4096 {
         return Err("覆盖保存需要至少一项修改，每次最多可保存 4096 个单元格".into());
     }
@@ -116,8 +117,8 @@ pub(crate) fn save(path: &Path, request: Save) -> Res<()> {
         }
     }
     // Keep source and transaction guards alive through publication, including final revision read.
-    let _lock = if dest.is_none() { Some(transaction::lock(path)?) } else { None };
-    let source = transaction::source(path, false)?;
+    let _lock = if dest.is_none() { Some(transaction::lock(path,"xlsx")?) } else { None };
+    let source = transaction::source(path, "xlsx")?;
     check_revision(path, &request.revision)?;
     if dest.is_none() && source.metadata().map_err(ioerr)?.permissions().readonly() {
         return Err("源文件为只读，请选择另存为".into());

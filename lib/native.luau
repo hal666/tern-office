@@ -66,22 +66,38 @@ function M.render(path: string, cb: (res: Rendered?, err: string?) -> ()): strin
 	end)
 end
 
-function M.inspect(path: string, revision: string, sheet: string, row: number, col: number, cb: (string?, string?) -> ()): string?
-	return run({ "inspect", path }, { revision = revision, sheet = sheet, row = row, col = col }, function(reply, err)
+local function inspect(verb: string, path: string, payload: any, cb: (string?, string?) -> ()): string?
+	return run({ verb, path }, payload, function(reply, err)
 		if reply and type(reply.text) == "string" then
 			cb(reply.text, nil)
 		else
-			cb(nil, err or "无法取得单元格原值")
+			cb(nil, err or "无法取得原文")
 		end
 	end)
 end
 
-function M.save(path: string, revision: string, destination: string?, changes: {any}, cb: (boolean, string?) -> ()): string?
-	return run({ "save", path }, {
+function M.inspect(path: string, revision: string, sheet: string, row: number, col: number, cb: (string?, string?) -> ()): string?
+	return inspect("inspect", path, { revision = revision, sheet = sheet, row = row, col = col }, cb)
+end
+
+function M.inspect_word(path: string, revision: string, paragraph: number, cb: (string?, string?) -> ()): string?
+	return inspect("inspect-word", path, { revision = revision, paragraph = paragraph }, cb)
+end
+
+local function save(verb: string, path: string, revision: string, destination: string?, changes: {any}, cb: (boolean, string?) -> ()): string?
+	return run({ verb, path }, {
 		revision = revision, destination = destination, changes = tern.json.array(changes),
 	}, function(reply, err)
 		cb(reply ~= nil, err)
 	end)
+end
+
+function M.save(path: string, revision: string, destination: string?, changes: {any}, cb: (boolean, string?) -> ()): string?
+	return save("save", path, revision, destination, changes, cb)
+end
+
+function M.save_word(path: string, revision: string, destination: string?, changes: {any}, cb: (boolean, string?) -> ()): string?
+	return save("save-word", path, revision, destination, changes, cb)
 end
 
 -- A part file: `{node, images = {{file, mime}}}`.
