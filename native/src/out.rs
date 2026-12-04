@@ -3,7 +3,7 @@
 use crate::media;
 use crate::node::Node;
 use crate::pkg::Package;
-use serde_json::{json, Value};
+use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -15,6 +15,18 @@ pub struct Media {
     /// Natural size in px (0 when unknown, e.g. SVG).
     pub w: u32,
     pub h: u32,
+}
+
+#[derive(Serialize)]
+struct ImageRef<'a> {
+    file: &'a str,
+    mime: &'static str,
+}
+
+fn part_buffer() -> String {
+    let mut json = String::with_capacity(64 * 1024);
+    json.push_str("{\"node\":");
+    json
 }
 
 pub struct Out {
@@ -58,46 +70,73 @@ impl Out {
 
     /// Writes part `name` (`part-0`, `s1-3`) as `{"node": …, "images": [{file, mime}]}`.
     pub fn write_part(&self, name: &str, node: Node) -> Result<(), String> {
+        let mut json = part_buffer().into_bytes();
+        serde_json::to_writer(&mut json, &node).expect("nodes contain only JSON values");
         let mut images = Vec::new();
         collect_images(&node, &mut images);
-        images.sort();
-        images.dedup();
-        let images: Vec<Value> = images
-            .into_iter()
-            .map(|f| json!({ "file": f, "mime": self.mimes.get(&f).copied().unwrap_or("image/png") }))
-            .collect();
-        let v = json!({ "node": node.into_value(), "images": images });
-        std::fs::write(self.dir.join(format!("{name}.json")), v.to_string()).map_err(|e| format!("无法写入缓存: {e}"))
+        self.finish_part(name, json, images)
     }
 
-    /// Like `write_part`, for a node already serialized as JSON (`node_json`) that uses the
-    /// pictures `images` (cache-relative files). Lets a renderer stream huge parts without
-    /// building a `Node` tree.
-    pub fn write_part_raw(&self, name: &str, node_json: &str, images: &[String]) -> Result<(), String> {
-        let mut imgs: Vec<&String> = images.iter().collect();
-        imgs.sort();
-        imgs.dedup();
-        let list: Vec<Value> = imgs
-            .into_iter()
-            .map(|f| json!({ "file": f, "mime": self.mimes.get(f).copied().unwrap_or("image/png") }))
-            .collect();
-        let mut s = String::with_capacity(node_json.len() + 64);
-        s.push_str("{\"node\":");
-        s.push_str(node_json);
-        s.push_str(",\"images\":");
-        s.push_str(&Value::Array(list).to_string());
-        s.push('}');
-        std::fs::write(self.dir.join(format!("{name}.json")), s).map_err(|e| format!("无法写入缓存: {e}"))
+    /// The grid writer appends its node directly into the part buffer, after the envelope prefix.
+    pub fn write_part_raw(
+        &self, name: &str, images: &[String], write_node: impl FnOnce(&mut String),
+    ) -> Result<(), String> {
+        let mut json = part_buffer();
+        write_node(&mut json);
+        self.finish_part(name, json.into_bytes(), images.iter().map(String::as_str).collect())
+    }
+
+    fn finish_part(&self, name: &str, mut json: Vec<u8>, mut images: Vec<&str>) -> Result<(), String> {
+        if images.is_empty() {
+            json.extend_from_slice(b",\"images\":[]}");
+        } else {
+            json.extend_from_slice(b",\"images\":[");
+            images.sort_unstable();
+            images.dedup();
+            for (i, file) in images.into_iter().enumerate() {
+                if i != 0 {
+                    json.push(b',');
+                }
+                let entry = ImageRef { file, mime: self.mimes.get(file).copied().unwrap_or("image/png") };
+                serde_json::to_writer(&mut json, &entry).expect("image references contain only strings");
+            }
+            json.extend_from_slice(b"]}");
+        }
+        std::fs::write(self.dir.join(format!("{name}.json")), json).map_err(|e| format!("无法写入缓存: {e}"))
     }
 }
 
-fn collect_images(n: &Node, out: &mut Vec<String>) {
+fn collect_images<'a>(n: &'a Node, out: &mut Vec<&'a str>) {
     if n.kind == "image" {
-        if let Some(Value::String(s)) = n.props.get("src") {
-            out.push(s.clone());
+        if let Some(s) = n.props.get("src").and_then(|v| v.as_str()) {
+            out.push(s);
         }
     }
     for c in &n.children {
         collect_images(c, out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn part_lists_only_referenced_images_in_file_order() {
+        let dir = std::env::temp_dir().join(format!("opv-part-images-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut out = Out::new(dir.clone());
+        out.mimes.insert("img/10.jpg".into(), "image/jpeg");
+        out.mimes.insert("img/3.gif".into(), "image/gif");
+        let img = |file| crate::node::image(file, 0.0, 0.0, "");
+        let node = Node::el("div").child(img("img/2.png"))
+            .child(Node::el("span").child(img("img/10.jpg")).child(img("img/2.png")));
+        out.write_part("part-0", node).unwrap();
+        let part: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("part-0.json")).unwrap()).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(part["images"], serde_json::json!([
+            { "file": "img/10.jpg", "mime": "image/jpeg" },
+            { "file": "img/2.png", "mime": "image/png" }
+        ]));
     }
 }

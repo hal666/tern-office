@@ -735,31 +735,29 @@ fn digit_at(sig: &Sig, s: i32) -> u8 {
 fn dec_round(sig: &Sig, e: i32, n_frac: usize) -> (String, String) {
     let ni = e + 1;
     let n_int = ni.max(0) as usize;
-    let mut ints: Vec<u8> = (0..n_int).map(|i| digit_at(sig, i as i32)).collect();
-    let mut fracs: Vec<u8> = (0..n_frac).map(|j| digit_at(sig, ni + j as i32)).collect();
+    let mut ints: Vec<u8> = (0..n_int).map(|i| b'0' + digit_at(sig, i as i32)).collect();
+    let mut fracs: Vec<u8> = (0..n_frac).map(|j| b'0' + digit_at(sig, ni + j as i32)).collect();
     if digit_at(sig, ni + n_frac as i32) >= 5 {
         let mut carry = true;
         for d in fracs.iter_mut().rev().chain(ints.iter_mut().rev()) {
             if !carry {
                 break;
             }
-            if *d == 9 {
-                *d = 0;
+            if *d == b'9' {
+                *d = b'0';
             } else {
                 *d += 1;
                 carry = false;
             }
         }
         if carry {
-            ints.insert(0, 1);
+            ints.insert(0, b'1');
         }
     }
-    let mut i: String = ints.iter().map(|d| (b'0' + d) as char).collect();
-    if i.is_empty() {
-        i.push('0');
+    if ints.is_empty() {
+        ints.push(b'0');
     }
-    let f: String = fracs.iter().map(|d| (b'0' + d) as char).collect();
-    (i, f)
+    (String::from_utf8(ints).expect("ASCII digits"), String::from_utf8(fracs).expect("ASCII digits"))
 }
 
 /// Excel's General: at most 11 characters, scientific beyond that.

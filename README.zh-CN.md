@@ -60,6 +60,8 @@ tern plugin install github.com/hal666/tern-office-preview
 python tests/check_output.py tests/fixtures/sample.docx tests/fixtures/sample.xlsx tests/fixtures/sample.xls
 ```
 
+对比两个版本：`python tests/bench_renderer.py old.exe bin/windows/office-preview.exe`。脚本先检查渲染内容一致，再分别测量无预览缓存和有预览缓存时的渲染器进程耗时中位数，不含 Tern 绘制窗格的时间。
+
 ## 许可与来源
 
 本项目由 hal666 独立维护，派生自 `zerx-lab/tern-office-preview`。原作者版权：Copyright (c) 2026 zerx-lab。详见 [MIT 许可证](LICENSE)和[渲染器第三方许可声明](bin/THIRD-PARTY-NOTICES.txt)。

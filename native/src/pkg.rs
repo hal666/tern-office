@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 
 /// Parts larger than this are refused (a zip bomb, or nothing a preview can show).
@@ -26,8 +26,8 @@ pub type Rels = HashMap<String, Rel>;
 
 pub struct Package {
     zip: zip::ZipArchive<BufReader<File>>,
-    /// Lower-cased part name → name as stored, for case-insensitive lookup (OPC names are).
-    names: HashMap<String, String>,
+    /// Lower-cased OPC part name → central-directory index.
+    names: HashMap<String, usize>,
     main: String,
     kind: Kind,
 }
@@ -36,22 +36,22 @@ const REL_OFFICE_DOC: &str = "/officeDocument";
 
 impl Package {
     pub fn open(path: &Path) -> Result<Package, String> {
-        let mut f = File::open(path).map_err(|e| format!("无法打开文件: {e}"))?;
-        let mut magic = [0u8; 8];
-        let n = f.read(&mut magic).unwrap_or(0);
-        if n >= 8 && magic == [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1] {
+        let f = File::open(path).map_err(|e| format!("无法打开文件: {e}"))?;
+        let mut reader = BufReader::new(f);
+        let header = reader.fill_buf().map_err(|e| format!("无法读取文件: {e}"))?;
+        if header.starts_with(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]) {
             return Err(
                 "这不是未加密的 Office Open XML 文档。旧版 Excel 工作簿请以 .xls 打开；旧版 Word .doc 和加密文档不支持预览".into(),
             );
         }
-        if n < 4 || &magic[..4] != b"PK\x03\x04" {
+        if !header.starts_with(b"PK\x03\x04") {
             return Err("不是 Office Open XML 文件（zip 包头缺失）".into());
         }
-        let f = File::open(path).map_err(|e| format!("无法打开文件: {e}"))?;
-        let zip = zip::ZipArchive::new(BufReader::new(f)).map_err(|e| format!("zip 包损坏: {e}"))?;
+        let zip = zip::ZipArchive::new(reader).map_err(|e| format!("zip 包损坏: {e}"))?;
         let names = zip
             .file_names()
-            .map(|n| (n.trim_start_matches('/').to_ascii_lowercase(), n.to_string()))
+            .enumerate()
+            .filter_map(|(i, name)| Some((name.ok()?.trim_start_matches('/').to_ascii_lowercase(), i)))
             .collect();
         let mut pkg = Package { zip, names, main: String::new(), kind: Kind::Docx };
         let root = pkg.rels("")?;
@@ -93,8 +93,8 @@ impl Package {
 
     /// The bytes of a part, or `None` when it doesn't exist.
     pub fn bytes(&mut self, part: &str) -> Option<Vec<u8>> {
-        let stored = self.names.get(&part.trim_start_matches('/').to_ascii_lowercase())?.clone();
-        let mut f = self.zip.by_name(&stored).ok()?;
+        let &index = self.names.get(&part.trim_start_matches('/').to_ascii_lowercase())?;
+        let mut f = self.zip.by_index(index).ok()?;
         if f.size() > MAX_PART {
             return None;
         }

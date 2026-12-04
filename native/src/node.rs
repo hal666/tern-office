@@ -1,12 +1,16 @@
 //! TSP view nodes (`{k, p, c}`) as JSON, the shape Tern's `tern.ui` builders produce.
 
+use serde::Serialize;
 use serde_json::{Map, Value};
 
-/// A node under construction. `into_value` drops empty props and children.
-#[derive(Debug, Default, Clone)]
+/// A node under construction. Empty props and children are omitted on the wire.
+#[derive(Debug, Default, Clone, Serialize)]
 pub struct Node {
+    #[serde(rename = "k")]
     pub kind: &'static str,
+    #[serde(rename = "p", skip_serializing_if = "Map::is_empty")]
     pub props: Map<String, Value>,
+    #[serde(rename = "c", skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Node>,
 }
 
@@ -66,16 +70,9 @@ impl Node {
         1 + self.children.iter().map(Node::weight).sum::<usize>()
     }
 
+    #[cfg(test)]
     pub fn into_value(self) -> Value {
-        let mut m = Map::new();
-        m.insert("k".into(), Value::String(self.kind.into()));
-        if !self.props.is_empty() {
-            m.insert("p".into(), Value::Object(self.props));
-        }
-        if !self.children.is_empty() {
-            m.insert("c".into(), Value::Array(self.children.into_iter().map(Node::into_value).collect()));
-        }
-        Value::Object(m)
+        serde_json::to_value(self).expect("nodes contain only JSON values")
     }
 }
 
@@ -106,11 +103,12 @@ mod tests {
 
     #[test]
     fn empty_parts_are_dropped() {
-        let v = Node::el("div").class(" ").text("").into_value();
-        assert_eq!(v.to_string(), r#"{"k":"el","p":{"tag":"div"}}"#);
-        let v = Node::el("div").class("w16 gs2").child(Node::el("span").text("x")).into_value();
+        assert_eq!(serde_json::to_string(&Node::kind("row")).unwrap(), r#"{"k":"row"}"#);
+        let node = Node::el("div").class(" ").text("");
+        assert_eq!(serde_json::to_string(&node).unwrap(), r#"{"k":"el","p":{"tag":"div"}}"#);
+        let node = Node::el("div").class("w16 gs2").child(Node::el("span").text("x"));
         assert_eq!(
-            v.to_string(),
+            serde_json::to_string(&node).unwrap(),
             r#"{"k":"el","p":{"tag":"div","class":"w16 gs2"},"c":[{"k":"el","p":{"tag":"span","text":"x"}}]}"#
         );
     }

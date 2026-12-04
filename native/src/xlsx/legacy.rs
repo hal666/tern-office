@@ -51,7 +51,7 @@ pub fn render_xls(path: &Path, out: &mut Out) -> Result<Value, String> {
             } else {
                 "此类工作表（对话框 / 宏表 / VBA 模块）不支持预览"
             };
-            write_message(out, si, msg, Vec::new(), &[])?
+            write_message(out, si, msg, Vec::new())?
         };
         sheets.push(result.into_meta(&info.name, state));
     }
@@ -141,7 +141,9 @@ mod tests {
         let strings = Strings::default();
         let ctx = Ctx::new(&sheet, &styles, &strings, true);
         let plan = Plan::from_extent(&ctx, rows, cols);
-        let part: Value = serde_json::from_str(&plan.render_part(&ctx, 0, &[], "", false)).unwrap();
+        let mut json = String::new();
+        plan.render_part(&ctx, 0, &[], "", false, &mut json);
+        let part: Value = serde_json::from_str(&json).unwrap();
         let cells = part["c"][0]["c"].as_array().unwrap();
         let props = |key: &str| &cells.iter().find(|v| v["p"]["key"] == key).unwrap()["p"];
         assert_eq!(props("5:3")["text"], "1904/1/2");

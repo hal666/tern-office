@@ -300,10 +300,9 @@ impl Plan {
         }
     }
 
-    /// The JSON of part `idx`: the root `div.opv.opx` with notes, the cell grid, and `extra`
-    /// (already serialized nodes, comma separated) after the grid.
-    pub fn render_part(&self, ctx: &Ctx, idx: usize, notes: &[String], extra: &str, no_grid: bool) -> String {
-        let mut o = String::with_capacity(64 * 1024);
+    /// Appends the JSON of part `idx`: the root `div.opv.opx` with notes, the cell grid, and
+    /// `extra` (already serialized nodes, comma separated) after the grid.
+    pub fn render_part(&self, ctx: &Ctx, idx: usize, notes: &[String], extra: &str, no_grid: bool, o: &mut String) {
         o.push_str(r#"{"k":"el","p":{"tag":"div","class":"opv opx"},"c":["#);
         let mut first = true;
         let mut sep = |o: &mut String| {
@@ -314,21 +313,20 @@ impl Plan {
         };
         let empty = (self.parts.is_empty() && extra.is_empty()).then_some("此工作表没有可显示的数据");
         for n in notes.iter().map(String::as_str).chain(empty) {
-            sep(&mut o);
+            sep(o);
             o.push_str(r#"{"k":"el","p":{"tag":"div","class":"xmsg","text":""#);
-            push_text(&mut o, n, false);
+            push_text(o, n, false);
             o.push_str(r#""}}"#);
         }
         if idx < self.parts.len() {
-            sep(&mut o);
-            self.write_table(ctx, idx, no_grid, &mut o);
+            sep(o);
+            self.write_table(ctx, idx, no_grid, o);
         }
         if !extra.is_empty() {
-            sep(&mut o);
+            sep(o);
             o.push_str(extra);
         }
         o.push_str("]}");
-        o
     }
 
     // (see `quant`)
@@ -450,11 +448,17 @@ impl Plan {
         }
         o.push_str(r#""},"c":["#);
         o.push_str(r#"{"k":"el","p":{"tag":"div","class":"xc","key":"x"}}"#);
+        let mut widths = Vec::with_capacity(nv);
         for (ci, &c) in self.vcols.iter().enumerate() {
             o.push_str(r#",{"k":"el","p":{"tag":"div","class":"xh"#);
-            if let Some(w) = css::width(self.col_px[ci]) {
-                let _ = write!(o, " {w}");
+            let width = css::width(self.col_px[ci]);
+            if let Some(w) = &width {
+                o.push(' ');
+                o.push_str(w);
             }
+            // Single-column cells reuse the header class; even when a non-finite width
+            // suppresses the header class, retain the cell's existing quantization.
+            widths.push(width.or_else(|| css::width(quant(self.col_px[ci]))));
             let _ = write!(o, r#"","key":"h{}","actions":{{"click":"c"}},"text":"{}"}}}}"#, c + 1, col_letters(c));
         }
 
@@ -612,12 +616,18 @@ impl Plan {
                 }
                 // Every cell is pinned to the width of the columns it spans (the grid tracks are
                 // max-content, so an unpinned cell would stretch its column).
-                let span_q: f64 = (ci..ci + cspan).map(|i| quant(self.col_px[i])).sum();
-                if let Some(w) = css::width(span_q) {
-                    add(&mut cls, &w);
-                }
-                if let Some(c) = css::col_span(cspan) {
-                    add(&mut cls, &c);
+                if cspan == 1 {
+                    if let Some(w) = &widths[ci] {
+                        add(&mut cls, w);
+                    }
+                } else {
+                    let span_q: f64 = self.col_px[ci..ci + cspan].iter().copied().map(quant).sum();
+                    if let Some(w) = css::width(span_q) {
+                        add(&mut cls, &w);
+                    }
+                    if let Some(c) = css::col_span(cspan) {
+                        add(&mut cls, &c);
+                    }
                 }
                 match css::row_span(rspan) {
                     Some(r) => add(&mut cls, &r),
@@ -861,7 +871,8 @@ mod tests {
     fn render(f: &Fx, part: usize) -> Value {
         let ctx = Ctx::new(&f.sheet, &f.styles, &f.strings, false);
         let plan = Plan::build(&ctx);
-        let json = plan.render_part(&ctx, part, &[], "", f.sheet.no_grid);
+        let mut json = String::new();
+        plan.render_part(&ctx, part, &[], "", f.sheet.no_grid, &mut json);
         serde_json::from_str(&json).expect("valid json")
     }
 
@@ -1291,7 +1302,9 @@ b</t></si></sst>"#,
         let strings = Strings::default();
         let c = Ctx::new(&sheet, &styles, &strings, false);
         let plan = Plan::build(&c);
-        let v: Value = serde_json::from_str(&plan.render_part(&c, 0, &[], "", false)).unwrap();
+        let mut json = String::new();
+        plan.render_part(&c, 0, &[], "", false, &mut json);
+        let v: Value = serde_json::from_str(&json).unwrap();
         let td = cells(&rows(&v)[1]);
         assert_eq!(td[0]["p"]["href"], "https://example.com/x");
         assert!(has(td[0], "lnk"));
@@ -1303,12 +1316,14 @@ b</t></si></sst>"#,
         let f = fx(&ws(r#"<sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData>"#), "<sst/>");
         let ctx = Ctx::new(&f.sheet, &f.styles, &f.strings, false);
         let plan = Plan::build(&ctx);
-        let json = plan.render_part(
+        let mut json = String::new();
+        plan.render_part(
             &ctx,
             0,
             &["含条件格式（未显示）".to_string()],
             r#"{"k":"el","p":{"tag":"div","class":"xs"}}"#,
             false,
+            &mut json,
         );
         let v: Value = serde_json::from_str(&json).unwrap();
         let kids = v["c"].as_array().unwrap();

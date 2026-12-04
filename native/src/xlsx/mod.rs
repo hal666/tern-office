@@ -132,7 +132,6 @@ fn message_sheet(
     part: Option<&str>,
 ) -> Result<SheetOut, String> {
     let mut nodes = Vec::new();
-    let mut files = Vec::new();
     if let Some(part) = part {
         if let Some(text) = pkg.text(part) {
             let rels = pkg.rels(part).unwrap_or_default();
@@ -141,20 +140,20 @@ fn message_sheet(
             });
             if let Some(rel) = rid.and_then(|id| rels.get(&id).cloned()) {
                 let dr = drawing::parse(pkg, &rel.target, &|_| 64.0, &|_| 20.0);
-                (nodes, files) = drawing::nodes(&dr, pkg, out);
+                nodes = drawing::nodes(&dr, pkg, out).0;
             }
         }
     }
-    write_message(out, si, msg, nodes, &files)
+    write_message(out, si, msg, nodes)
 }
 
-fn write_message(out: &Out, si: usize, msg: &str, nodes: Vec<Node>, files: &[String]) -> Result<SheetOut, String> {
+fn write_message(out: &Out, si: usize, msg: &str, nodes: Vec<Node>) -> Result<SheetOut, String> {
     let mut root = Node::el("div").class("opv opx").child(Node::el("div").class("xmsg").text(msg));
     for n in nodes {
         root.push(n);
     }
     let file = format!("s{si}-0");
-    out.write_part_raw(&file, &root.into_value().to_string(), files)?;
+    out.write_part(&file, root)?;
     Ok(SheetOut { rows: 0, cols: 0, parts: vec![(file, "1".into())], notes: vec![msg.to_string()] })
 }
 
@@ -174,8 +173,8 @@ fn worksheet(
     let mut plan = Plan::build(&ctx);
 
     // Pictures and charts go after the table, in the last part.
-    let mut extra_nodes = Vec::new();
     let mut files = Vec::new();
+    let mut extra = None;
     if let Some(rel) = sh.drawing_rid.as_ref().and_then(|id| srels.get(id)).filter(|r| !r.external) {
         let col_px = |c: u32| plan.all_px.get(c as usize).copied().unwrap_or(plan.default_px);
         let default_row = sh.default_row_ht.map_or(20.0, |h| h * 4.0 / 3.0);
@@ -184,7 +183,9 @@ fn worksheet(
             _ => default_row,
         };
         let dr = drawing::parse(pkg, &rel.target, &col_px, &row_px);
-        (extra_nodes, files) = drawing::nodes(&dr, pkg, out);
+        let (nodes, images) = drawing::nodes(&dr, pkg, out);
+        files = images;
+        extra = Some(serde_json::to_string(&nodes).expect("nodes contain only JSON values"));
         if dr.shapes > 0 {
             plan.notes.push(format!("含 {} 个形状或文本框（未显示）", dr.shapes));
         }
@@ -192,9 +193,9 @@ fn worksheet(
     if sh.has_cf {
         plan.notes.push("含条件格式（未显示）".into());
     }
-    let extra = extra_nodes.into_iter().map(|n| n.into_value().to_string()).collect::<Vec<_>>().join(",");
-
-    write_parts(&ctx, plan, &extra, &files, out, si)
+    // The grid appends the drawing's children, without the array's outer brackets.
+    let extra = extra.as_ref().map_or("", |array| &array[1..array.len() - 1]);
+    write_parts(&ctx, plan, extra, &files, out, si)
 }
 
 fn write_parts(ctx: &Ctx, plan: Plan, extra: &str, files: &[String], out: &Out, si: usize) -> Result<SheetOut, String> {
@@ -207,9 +208,10 @@ fn write_parts(ctx: &Ctx, plan: Plan, extra: &str, files: &[String], out: &Out, 
             break;
         }
         let last = i + 1 == nparts;
-        let json = plan.render_part(ctx, i, &plan.notes, if last { extra } else { "" }, ctx.sheet.no_grid);
         let imgs: &[String] = if last { files } else { &[] };
-        if let Err(e) = out.write_part_raw(&format!("s{si}-{i}"), &json, imgs) {
+        if let Err(e) = out.write_part_raw(&format!("s{si}-{i}"), imgs, |json| {
+            plan.render_part(ctx, i, &plan.notes, if last { extra } else { "" }, ctx.sheet.no_grid, json);
+        }) {
             if let Ok(mut v) = errors.lock() {
                 v.push(e);
             }

@@ -1,7 +1,7 @@
 schema = 1
 id = "office-preview"
 name = "Office 预览"
-version = "0.4.0"
+version = "0.4.1"
 description = "在 Tern 里原生预览 Word (.docx) 与 Excel (.xlsx、旧版 .xls) 文件。"
 icon = "file"
 host = "host.luau"

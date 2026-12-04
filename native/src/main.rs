@@ -99,8 +99,9 @@ pub fn render(file: &Path, cache: &Path) -> Result<(PathBuf, Value), String> {
     let meta_path = dir.join("meta.json");
     if let Ok(text) = std::fs::read_to_string(&meta_path) {
         if let Ok(meta) = serde_json::from_str::<Value>(&text) {
-            // Touch so pruning keeps recently viewed entries.
-            let _ = std::fs::write(dir.join(".used"), b"");
+            // Rewriting an empty marker need not change its timestamp on Windows.
+            let _ = std::fs::File::options().write(true).create(true).truncate(false).open(dir.join(".used"))
+                .and_then(|f| f.set_modified(std::time::SystemTime::now()));
             return Ok((dir, meta));
         }
     }
@@ -152,13 +153,14 @@ fn render_into(path: &Path, dir: &Path) -> Result<Value, String> {
 /// Deletes the least recently used cache entries beyond `CACHE_KEEP`, never `keep`.
 fn prune(cache: &Path, keep: &str) {
     let Ok(entries) = std::fs::read_dir(cache) else { return };
-    let mut dirs: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
+    let mut dirs = Vec::new();
     for e in entries.flatten() {
-        let p = e.path();
-        let name = e.file_name().to_string_lossy().into_owned();
-        if !p.is_dir() || name == keep {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        if name == keep || !e.file_type().is_ok_and(|ty| ty.is_dir()) {
             continue;
         }
+        let p = e.path();
         if name.starts_with('.') {
             // A temporary directory of a render that died; old ones are garbage.
             let old = std::fs::metadata(&p)
@@ -170,16 +172,16 @@ fn prune(cache: &Path, keep: &str) {
             }
             continue;
         }
-        let used = std::fs::metadata(p.join(".used"))
-            .and_then(|m| m.modified())
-            .unwrap_or(UNIX_EPOCH);
-        dirs.push((used, p));
+        dirs.push(p);
     }
     if dirs.len() + 1 <= CACHE_KEEP {
         return;
     }
-    dirs.sort_by(|a, b| b.0.cmp(&a.0));
-    for (_, p) in dirs.into_iter().skip(CACHE_KEEP - 1) {
+    // Most caches are below capacity. Only read the LRU markers when actually evicting.
+    dirs.sort_by_cached_key(|p| std::cmp::Reverse(
+        std::fs::metadata(p.join(".used")).and_then(|m| m.modified()).unwrap_or(UNIX_EPOCH)
+    ));
+    for p in dirs.into_iter().skip(CACHE_KEEP - 1) {
         let _ = std::fs::remove_dir_all(p);
     }
 }
@@ -191,4 +193,31 @@ pub fn fnv1a(bytes: &[u8]) -> u64 {
         h = h.wrapping_mul(0x100000001b3);
     }
     h
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+    use std::{fs, time::Duration};
+
+    #[test]
+    fn reopening_a_preview_keeps_it_ahead_of_colder_entries() {
+        let cache = std::env::temp_dir().join(format!("opv-lru-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&cache);
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/sample.xls");
+        let (reopened, _) = render(&file, &cache).unwrap();
+        let older = UNIX_EPOCH + Duration::from_secs(3600);
+        fs::File::create(reopened.join(".used")).unwrap().set_modified(older).unwrap();
+        for i in 0..CACHE_KEEP - 1 {
+            let d = cache.join(format!("cold-{i}"));
+            fs::create_dir(&d).unwrap();
+            fs::File::create(d.join(".used")).unwrap().set_modified(older + Duration::from_secs(i as u64 + 1)).unwrap();
+        }
+        assert_eq!(render(&file, &cache).unwrap().0, reopened);
+        fs::create_dir(cache.join("new-entry")).unwrap();
+        prune(&cache, "new-entry");
+        assert!(reopened.join("meta.json").is_file());
+        assert!(!cache.join("cold-0").exists());
+        fs::remove_dir_all(cache).unwrap();
+    }
 }

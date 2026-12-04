@@ -62,6 +62,8 @@ The [Windows workflow](.github/workflows/renderers.yml) checks Word, modern Exce
 python tests/check_output.py tests/fixtures/sample.docx tests/fixtures/sample.xlsx tests/fixtures/sample.xls
 ```
 
+To compare builds: `python tests/bench_renderer.py old.exe bin/windows/office-preview.exe`. It checks that the rendered output matches, then reports median native process times with an empty and a populated preview cache. These times do not include Tern drawing the pane.
+
 ## License
 
 MIT. Maintained independently by hal666; derived from `zerx-lab/tern-office-preview`. Copyright (c) 2026 zerx-lab. See the [license](LICENSE) and [third-party notices for the renderer](bin/THIRD-PARTY-NOTICES.txt).
