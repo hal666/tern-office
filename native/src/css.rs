@@ -1,217 +1,111 @@
-//! The plugin's style sheet and the utility classes renderers put on elements.
-//!
-//! Tern views can't carry inline styles, so every visual property a document needs is a class
-//! from a fixed, generated set: colors quantized to an 8-level cube, lengths quantized to a few
-//! px. `stylesheet()` is what `office.css` holds (a test keeps the two in step); the helpers
-//! below are the only way renderers name those classes.
-//!
-//! Every rule sits under `.opv`, the class of a rendered part's root. Base rules (tags, layout)
-//! come first at specificity ≤ (0,2,0); utilities come after at (0,2,0), so a utility always wins.
+//! Plugin style sheet (`office.css`) and utility class helpers.
 
 use crate::color::Rgb;
 use std::fmt::Write;
 
-// ---- quantization -------------------------------------------------------------------------
-
 const C8: [u8; 8] = [0, 36, 73, 109, 146, 182, 219, 255];
 const C4: [u8; 4] = [0, 85, 170, 255];
 
-fn q(v: u8, levels: usize) -> usize {
-    ((v as f64) * (levels as f64 - 1.0) / 255.0).round() as usize
+#[inline] fn q8(v: u8) -> u8 { b'0' + ((v as u32 * 7 + 127) / 255) as u8 }
+#[inline] fn q4(v: u8) -> u8 { b'0' + ((v as u32 * 3 + 127) / 255) as u8 }
+
+#[inline]
+pub fn push_class(out: &mut String, c: &str) {
+    if !c.is_empty() {
+        if !out.is_empty() { out.push(' '); }
+        out.push_str(c);
+    }
 }
 
-/// Text color class (`c707`).
-pub fn fg(c: Rgb) -> String {
-    format!("c{}{}{}", q(c.0, 8), q(c.1, 8), q(c.2, 8))
+#[inline]
+pub fn push_u32(out: &mut String, mut n: u32) {
+    let mut b = [0u8; 10];
+    let mut i = 10;
+    loop { i -= 1; b[i] = b'0' + (n % 10) as u8; n /= 10; if n == 0 { break; } }
+    out.push_str(unsafe { std::str::from_utf8_unchecked(&b[i..]) });
 }
 
-/// Background color class (`k707`).
-pub fn bg(c: Rgb) -> String {
-    format!("k{}{}{}", q(c.0, 8), q(c.1, 8), q(c.2, 8))
+#[inline]
+pub fn push_u64(out: &mut String, mut n: u64) {
+    let mut b = [0u8; 20];
+    let mut i = 20;
+    loop { i -= 1; b[i] = b'0' + (n % 10) as u8; n /= 10; if n == 0 { break; } }
+    out.push_str(unsafe { std::str::from_utf8_unchecked(&b[i..]) });
 }
+
+#[inline]
+fn color_cls(pfx: u8, c: Rgb) -> [u8; 4] { [pfx, q8(c.0), q8(c.1), q8(c.2)] }
+
+pub fn fg(c: Rgb) -> String { String::from_utf8(color_cls(b'c', c).to_vec()).unwrap() }
+pub fn bg(c: Rgb) -> String { String::from_utf8(color_cls(b'k', c).to_vec()).unwrap() }
+
+#[inline] pub fn bg_to(out: &mut String, c: Rgb) { let b = color_cls(b'k', c); push_class(out, unsafe { std::str::from_utf8_unchecked(&b) }); }
+#[inline] pub fn fg_to(out: &mut String, c: Rgb) { let b = color_cls(b'c', c); push_class(out, unsafe { std::str::from_utf8_unchecked(&b) }); }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Side {
-    Top,
-    Right,
-    Bottom,
-    Left,
-}
-
+pub enum Side { Top, Right, Bottom, Left }
 impl Side {
-    fn letter(self) -> char {
-        match self {
-            Side::Top => 't',
-            Side::Right => 'r',
-            Side::Bottom => 'b',
-            Side::Left => 'l',
-        }
-    }
+    #[inline] fn letter(self) -> char { match self { Self::Top => 't', Self::Right => 'r', Self::Bottom => 'b', Self::Left => 'l' } }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Line {
-    /// 1px solid.
-    Thin,
-    /// 2px solid.
-    Medium,
-    /// 3px solid.
-    Thick,
-    Dashed,
-    Dotted,
-    Double,
-}
-
+pub enum Line { Thin, Medium, Thick, Dashed, Dotted, Double }
 impl Line {
-    fn code(self) -> char {
-        match self {
-            Line::Thin => '1',
-            Line::Medium => '2',
-            Line::Thick => '3',
-            Line::Dashed => 'd',
-            Line::Dotted => 'o',
-            Line::Double => 'w',
-        }
-    }
-
-    fn css(self) -> &'static str {
-        match self {
-            Line::Thin => "1px solid",
-            Line::Medium => "2px solid",
-            Line::Thick => "3px solid",
-            Line::Dashed => "1px dashed",
-            Line::Dotted => "1px dotted",
-            Line::Double => "3px double",
-        }
-    }
-
-    const ALL: [Line; 6] = [Line::Thin, Line::Medium, Line::Thick, Line::Dashed, Line::Dotted, Line::Double];
+    #[inline] fn code(self) -> char { match self { Self::Thin => '1', Self::Medium => '2', Self::Thick => '3', Self::Dashed => 'd', Self::Dotted => 'o', Self::Double => 'w' } }
+    fn css(self) -> &'static str { match self { Self::Thin => "1px solid", Self::Medium => "2px solid", Self::Thick => "3px solid", Self::Dashed => "1px dashed", Self::Dotted => "1px dotted", Self::Double => "3px double" } }
+    const ALL: [Line; 6] = [Self::Thin, Self::Medium, Self::Thick, Self::Dashed, Self::Dotted, Self::Double];
 }
 
-/// One side's border: a line and its color (black when `None`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Border {
-    pub line: Line,
-    pub color: Option<Rgb>,
-}
+pub struct Border { pub line: Line, pub color: Option<Rgb> }
 
-/// Classes for one side's border (`bt1 bct012`), appended to `out` with a leading space.
+#[inline]
 pub fn border(out: &mut String, side: Side, b: Border) {
     let s = side.letter();
-    let _ = write!(out, " b{s}{}", b.line.code());
+    out.push(' '); out.push('b'); out.push(s); out.push(b.line.code());
     if let Some(c) = b.color {
         if c != Rgb::BLACK {
-            let _ = write!(out, " bc{s}{}{}{}", q(c.0, 4), q(c.1, 4), q(c.2, 4));
+            out.push_str(" bc"); out.push(s);
+            let q = [q4(c.0), q4(c.1), q4(c.2)];
+            out.push_str(unsafe { std::str::from_utf8_unchecked(&q) });
         }
     }
 }
 
-/// Class that removes a side's border (overrides gridlines and base rules).
-pub fn no_border(side: Side) -> String {
-    format!("b{}n", side.letter())
+#[inline]
+pub fn no_border(side: Side) -> &'static str {
+    match side { Side::Top => "btn", Side::Right => "brn", Side::Bottom => "bbn", Side::Left => "bln" }
 }
 
+#[inline]
 fn clamp_step(v: f64, step: f64, max: u32) -> Option<u32> {
-    if !v.is_finite() || v <= 0.0 {
-        return None;
-    }
-    Some(((v / step).round() as u32).clamp(1, max))
+    (v.is_finite() && v > 0.0).then(|| ((v / step).round() as u32).clamp(1, max))
 }
 
-/// Font size in half-points (Word `w:sz`, Excel `sz` × 2): `f22`.
-pub fn size(half_points: f64) -> Option<String> {
-    clamp_step(half_points, 1.0, 200).map(|n| format!("f{}", n.max(2)))
-}
+#[inline] fn step_cls(pfx: &str, v: f64, step: f64, min: u32, max: u32) -> Option<String> { clamp_step(v, step, max).map(|n| format!("{pfx}{}", n.max(min))) }
+#[inline] pub fn push_step(out: &mut String, pfx: &str, n: u32) { if !out.is_empty() { out.push(' '); } out.push_str(pfx); push_u32(out, n); }
+#[inline] pub fn step_to(out: &mut String, pfx: &str, v: f64, step: f64, min: u32, max: u32) { if let Some(n) = clamp_step(v, step, max) { push_step(out, pfx, n.max(min)); } }
 
-/// Fixed width in px (4px steps): `w16`.
-pub fn width(px: f64) -> Option<String> {
-    clamp_step(px, 4.0, 600).map(|n| format!("w{n}"))
-}
-
-/// Maximum width in px (4px steps): `mw150`.
-pub fn max_width(px: f64) -> Option<String> {
-    clamp_step(px, 4.0, 600).map(|n| format!("mw{n}"))
-}
-
-/// Margin above / below in px (2px steps): `mt6`, `mb4`.
-pub fn margin_top(px: f64) -> Option<String> {
-    clamp_step(px, 2.0, 100).map(|n| format!("mt{n}"))
-}
-pub fn margin_bottom(px: f64) -> Option<String> {
-    clamp_step(px, 2.0, 100).map(|n| format!("mb{n}"))
-}
-
-/// Padding left / right in px (4px steps): `pl9`, `pr3`.
-pub fn pad_left(px: f64) -> Option<String> {
-    clamp_step(px, 4.0, 200).map(|n| format!("pl{n}"))
-}
-pub fn pad_right(px: f64) -> Option<String> {
-    clamp_step(px, 4.0, 200).map(|n| format!("pr{n}"))
-}
-/// Padding top / bottom in px (4px steps): `pt12`.
-pub fn pad_top(px: f64) -> Option<String> {
-    clamp_step(px, 4.0, 50).map(|n| format!("pt{n}"))
-}
-pub fn pad_bottom(px: f64) -> Option<String> {
-    clamp_step(px, 4.0, 50).map(|n| format!("pb{n}"))
-}
-
-/// Negative left margin in px (4px steps), for hanging indents: `ml6`.
-pub fn pull_left(px: f64) -> Option<String> {
-    clamp_step(px, 4.0, 100).map(|n| format!("ml{n}"))
-}
-
-/// Line height as a multiple of the font size (5% steps): `lh23` is 1.15.
-pub fn line_mult(mult: f64) -> Option<String> {
-    clamp_step(mult, 0.05, 80).map(|n| format!("lh{}", n.max(10)))
-}
-
-/// Line height in px: `lp20`.
-pub fn line_px(px: f64) -> Option<String> {
-    clamp_step(px, 1.0, 160).map(|n| format!("lp{}", n.max(6)))
-}
-
-/// Row height in px (2px steps): `h10`.
-pub fn height(px: f64) -> Option<String> {
-    clamp_step(px, 2.0, 300).map(|n| format!("h{n}"))
-}
-
-/// Excel cell indent level (`alignment indent`): `xi2`.
-pub fn indent_level(n: u32) -> Option<String> {
-    if n == 0 {
-        None
-    } else {
-        Some(format!("xi{}", n.min(15)))
-    }
-}
-
-/// The grid container's column count (`gt9`): `repeat(n, max-content)` tracks, so each column
-/// is as wide as its cells' fixed `width` classes. Tern's table layout ignores colspan/rowspan,
-/// which is why sheets and Word tables are grids.
-pub fn grid_cols(n: usize) -> String {
-    format!("gt{}", n.clamp(1, 260))
-}
-
-/// A cell spanning `n` columns (`gs3`); `None` for 1.
-pub fn col_span(n: usize) -> Option<String> {
-    (n > 1).then(|| format!("gs{}", n.min(260)))
-}
-
-/// A cell spanning `n` rows (`gr2`, which also drops a fixed height so it stretches); `None` for 1.
-pub fn row_span(n: usize) -> Option<String> {
-    (n > 1).then(|| format!("gr{}", n.min(500)))
-}
-
-/// Zoom levels the views offer, in percent; `z100` has no rule.
+pub fn size(hp: f64) -> Option<String> { step_cls("f", hp, 1.0, 2, 200) }
+pub fn size_to(out: &mut String, hp: f64) { step_to(out, "f", hp, 1.0, 2, 200); }
+pub fn width(px: f64) -> Option<String> { step_cls("w", px, 4.0, 1, 600) }
+pub fn width_to(out: &mut String, px: f64) { if let Some(n) = clamp_step(px, 4.0, 600) { push_step(out, "w", n); } }
+pub fn max_width(px: f64) -> Option<String> { step_cls("mw", px, 4.0, 1, 600) }
+pub fn pad_left(px: f64) -> Option<String> { step_cls("pl", px, 4.0, 1, 200) }
+pub fn pad_right(px: f64) -> Option<String> { step_cls("pr", px, 4.0, 1, 200) }
+pub fn pad_top(px: f64) -> Option<String> { step_cls("pt", px, 4.0, 1, 50) }
+pub fn pad_bottom(px: f64) -> Option<String> { step_cls("pb", px, 4.0, 1, 50) }
+pub fn pull_left(px: f64) -> Option<String> { step_cls("ml", px, 4.0, 1, 100) }
+pub fn height(px: f64) -> Option<String> { step_cls("h", px, 2.0, 1, 300) }
+pub fn indent_level(n: u32) -> Option<String> { (n > 0).then(|| format!("xi{}", n.min(15))) }
+pub fn grid_cols(n: usize) -> String { format!("gt{}", n.clamp(1, 260)) }
+pub fn col_span(n: usize) -> Option<String> { (n > 1).then(|| format!("gs{}", n.min(260))) }
+pub fn row_span(n: usize) -> Option<String> { (n > 1).then(|| format!("gr{}", n.min(500))) }
 pub const ZOOMS: [u32; 11] = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200];
 
-/// Font family stacks. A Latin face lacks CJK glyphs, so a Latin stack followed by a CJK stack
-/// shows Word's split (ascii font for Latin text, eastAsia font for CJK) through plain fallback.
 const LATIN: [(&str, &str); 4] = [
-    ("s", r#""Times New Roman",Tinos,Georgia"#),
-    ("h", "Calibri,Carlito,Arial,Helvetica"),
-    ("m", r#"Consolas,Menlo,"Courier New""#),
-    ("imp", r#"Impact,"Arial Black""#),
+    ("s", r#""Times New Roman",Tinos,Georgia"#), ("h", "Calibri,Carlito,Arial,Helvetica"),
+    ("m", r#"Consolas,Menlo,"Courier New""#), ("imp", r#"Impact,"Arial Black""#),
 ];
 const CJK: [(&str, &str, &str); 5] = [
     ("song", r#""Songti SC",STSong,SimSun,"Noto Serif CJK SC""#, "serif"),
@@ -221,172 +115,100 @@ const CJK: [(&str, &str, &str); 5] = [
     ("yh", r#""PingFang SC","Microsoft YaHei","Hiragino Sans GB""#, "sans-serif"),
 ];
 
-/// A font name's family: `(true, "song")` for a CJK face, `(false, "h")` for a Latin one.
-fn family(name: &str) -> Option<(bool, &'static str)> {
-    let n = name.trim().to_ascii_lowercase();
-    if n.is_empty() {
-        return None;
-    }
-    const RULES: [(&[&str], bool, &str); 10] = [
-        (&["仿宋", "fangsong", "fang song"], true, "fang"),
-        (&["雅黑", "yahei", "pingfang", "等线", "dengxian", "思源黑", "source han sans", "noto sans cjk", "hiragino sans"], true, "yh"),
-        (&["宋", "song", "simsun", "nsimsun", "mincho", "明朝", "batang", "思源宋", "source han serif", "noto serif cjk"], true, "song"),
-        (&["黑", "hei", "simhei", "gothic", "ゴシック", "dotum", "gulim"], true, "hei"),
-        (&["楷", "kai"], true, "kai"),
-        (&["impact", "arial black"], false, "imp"),
-        (&["courier", "consolas", "mono", "menlo", "monaco", "lucida console", "code"], false, "m"),
-        // "… Sans Serif" is a sans face: decide sans before serif.
-        (&["sans", "arial", "helvetica", "calibri", "verdana", "tahoma", "segoe", "aptos", "trebuchet", "candara", "corbel", "gill"], false, "h"),
-        (&["times", "georgia", "cambria", "garamond", "book antiqua", "palatino", "serif", "minion", "constantia"], false, "s"),
-        (&["roman"], false, "s"),
+fn family(name: &str) -> Option<(bool, usize)> {
+    let t = name.trim();
+    if t.is_empty() { return None; }
+    let mut stack = [0u8; 64];
+    let owned;
+    let n: &str = if t.len() <= 64 {
+        for (i, &b) in t.as_bytes().iter().enumerate() { stack[i] = b.to_ascii_lowercase(); }
+        unsafe { std::str::from_utf8_unchecked(&stack[..t.len()]) }
+    } else { owned = t.to_ascii_lowercase(); &owned };
+    const RULES: [(&[&str], bool, usize); 10] = [
+        (&["仿宋", "fangsong", "fang song"], true, 3),
+        (&["雅黑", "yahei", "pingfang", "等线", "dengxian", "思源黑", "source han sans", "noto sans cjk", "hiragino sans"], true, 4),
+        (&["宋", "song", "simsun", "nsimsun", "mincho", "明朝", "batang", "思源宋", "source han serif", "noto serif cjk"], true, 0),
+        (&["黑", "hei", "simhei", "gothic", "ゴシック", "dotum", "gulim"], true, 1),
+        (&["楷", "kai"], true, 2),
+        (&["impact", "arial black"], false, 3),
+        (&["courier", "consolas", "mono", "menlo", "monaco", "lucida console", "code"], false, 2),
+        (&["sans", "arial", "helvetica", "calibri", "verdana", "tahoma", "segoe", "aptos", "trebuchet", "candara", "corbel", "gill"], false, 1),
+        (&["times", "georgia", "cambria", "garamond", "book antiqua", "palatino", "serif", "minion", "constantia"], false, 0),
+        (&["roman"], false, 0),
     ];
-    RULES.iter().find(|(keys, _, _)| keys.iter().any(|k| n.contains(k))).map(|(_, cjk, f)| (*cjk, *f))
+    RULES.iter().find(|(keys, _, _)| keys.iter().any(|k| n.contains(k))).map(|(_, cjk, i)| (*cjk, *i))
 }
 
-/// The family class for one font name (`ffh`, `ffsong`), if the sheet has a stack for it.
-pub fn font_class(name: &str) -> Option<String> {
-    family(name).map(|(_, f)| format!("ff{f}"))
+const FONT_LATIN: [&str; 4] = ["ffs", "ffh", "ffm", "ffimp"];
+const FONT_CJK: [&str; 5] = ["ffsong", "ffhei", "ffkai", "fffang", "ffyh"];
+const FONT_PAIR: [[&str; 5]; 4] = [
+    ["ffs-song", "ffs-hei", "ffs-kai", "ffs-fang", "ffs-yh"],
+    ["ffh-song", "ffh-hei", "ffh-kai", "ffh-fang", "ffh-yh"],
+    ["ffm-song", "ffm-hei", "ffm-kai", "ffm-fang", "ffm-yh"],
+    ["ffimp-song", "ffimp-hei", "ffimp-kai", "ffimp-fang", "ffimp-yh"],
+];
+
+pub fn font_class(name: &str) -> Option<&'static str> {
+    family(name).map(|(cjk, i)| if cjk { FONT_CJK[i] } else { FONT_LATIN[i] })
 }
 
-/// The family class for a Latin face plus an East Asian face (`ffs-song`); either may be empty.
-/// A CJK face named as the Latin font wins (its own Latin glyphs are what Word shows).
-pub fn font_pair(latin: &str, east_asia: &str) -> Option<String> {
-    let l = family(latin);
-    let e = family(east_asia).filter(|(cjk, _)| *cjk);
-    match (l, e) {
-        (Some((false, lf)), Some((_, ef))) => Some(format!("ff{lf}-{ef}")),
-        (Some((_, f)), _) => Some(format!("ff{f}")),
-        (None, Some((_, f))) => Some(format!("ff{f}")),
-        (None, None) => None,
+pub fn font_pair(latin: &str, east_asia: &str) -> Option<&'static str> {
+    match (family(latin), family(east_asia).filter(|(cjk, _)| *cjk)) {
+        (Some((false, l)), Some((_, e))) => Some(FONT_PAIR[l][e]),
+        (Some((cjk, i)), _) | (None, Some((cjk, i))) => Some(if cjk { FONT_CJK[i] } else { FONT_LATIN[i] }),
+        _ => None,
     }
 }
 
-// ---- the sheet ----------------------------------------------------------------------------
-
-/// The whole style sheet: base rules, then every utility class.
 pub fn stylesheet() -> String {
     let mut s = String::with_capacity(200 * 1024);
-    s.push_str(BASE);
-    s.push('\n');
+    s.push_str(BASE); s.push('\n');
     let o = ".opv .";
-    let hex = |r: u8, g: u8, b: u8| format!("#{r:02x}{g:02x}{b:02x}");
-    for (r, &rv) in C8.iter().enumerate() {
-        for (g, &gv) in C8.iter().enumerate() {
-            for (b, &bv) in C8.iter().enumerate() {
-                let _ = writeln!(s, "{o}c{r}{g}{b}{{color:{}}}", hex(rv, gv, bv));
-            }
-        }
-    }
-    for (r, &rv) in C8.iter().enumerate() {
-        for (g, &gv) in C8.iter().enumerate() {
-            for (b, &bv) in C8.iter().enumerate() {
-                let _ = writeln!(s, "{o}k{r}{g}{b}{{background-color:{}}}", hex(rv, gv, bv));
-            }
-        }
+    for (p, prop) in [("c", "color"), ("k", "background-color")] {
+        for (r, &rv) in C8.iter().enumerate() { for (g, &gv) in C8.iter().enumerate() { for (b, &bv) in C8.iter().enumerate() {
+            let _ = writeln!(s, "{o}{p}{r}{g}{b}{{{prop}:#{rv:02x}{gv:02x}{bv:02x}}}");
+        }}}
     }
     let sides = [("t", "top"), ("r", "right"), ("b", "bottom"), ("l", "left")];
     for (l, name) in sides {
-        for line in Line::ALL {
-            let _ = writeln!(s, "{o}b{l}{}{{border-{name}:{} #000}}", line.code(), line.css());
-        }
+        for line in Line::ALL { let _ = writeln!(s, "{o}b{l}{}{{border-{name}:{} #000}}", line.code(), line.css()); }
         let _ = writeln!(s, "{o}b{l}n{{border-{name}:none}}");
     }
     for (l, name) in sides {
-        for (r, &rv) in C4.iter().enumerate() {
-            for (g, &gv) in C4.iter().enumerate() {
-                for (b, &bv) in C4.iter().enumerate() {
-                    let _ = writeln!(s, "{o}bc{l}{r}{g}{b}{{border-{name}-color:{}}}", hex(rv, gv, bv));
-                }
-            }
-        }
+        for (r, &rv) in C4.iter().enumerate() { for (g, &gv) in C4.iter().enumerate() { for (b, &bv) in C4.iter().enumerate() {
+            let _ = writeln!(s, "{o}bc{l}{r}{g}{b}{{border-{name}-color:#{rv:02x}{gv:02x}{bv:02x}}}");
+        }}}
     }
-    for n in 2..=200u32 {
-        let _ = writeln!(s, "{o}f{n}{{font-size:{}px}}", fmt(n as f64 * 2.0 / 3.0));
-    }
-    for n in 1..=600u32 {
-        let px = n * 4;
-        let _ = writeln!(s, "{o}w{n}{{width:{px}px;min-width:{px}px;max-width:{px}px}}");
-    }
-    for n in 1..=600u32 {
-        let _ = writeln!(s, "{o}mw{n}{{max-width:{}px}}", n * 4);
-    }
-    for n in 1..=100u32 {
-        let _ = writeln!(s, "{o}mt{n}{{margin-top:{}px}}", n * 2);
-        let _ = writeln!(s, "{o}mb{n}{{margin-bottom:{}px}}", n * 2);
-    }
-    for n in 1..=200u32 {
-        let _ = writeln!(s, "{o}pl{n}{{padding-left:{}px}}", n * 4);
-        let _ = writeln!(s, "{o}pr{n}{{padding-right:{}px}}", n * 4);
-    }
-    for n in 1..=50u32 {
-        let _ = writeln!(s, "{o}pt{n}{{padding-top:{}px}}", n * 4);
-        let _ = writeln!(s, "{o}pb{n}{{padding-bottom:{}px}}", n * 4);
-    }
-    for n in 1..=100u32 {
-        let _ = writeln!(s, "{o}ml{n}{{margin-left:-{}px}}", n * 4);
-    }
-    for n in 10..=80u32 {
-        let _ = writeln!(s, "{o}lh{n}{{line-height:{}}}", fmt(n as f64 * 0.05));
-    }
-    for n in 6..=160u32 {
-        let _ = writeln!(s, "{o}lp{n}{{line-height:{n}px}}");
-    }
-    for n in 1..=300u32 {
-        let _ = writeln!(s, "{o}h{n}{{height:{}px}}", n * 2);
-    }
-    for n in 1..=15u32 {
-        let _ = writeln!(s, "{o}xi{n}{{padding-left:{}px}}", n * 9 + 3);
-    }
-    // Tern's table layout ignores colspan/rowspan, so tables are CSS grids: a column count
-    // per grid, and span classes per merged cell.
-    for n in 1..=260u32 {
-        let _ = writeln!(s, "{o}gt{n}{{grid-template-columns:repeat({n},max-content)}}");
-    }
-    for n in 2..=260u32 {
-        let _ = writeln!(s, "{o}gs{n}{{grid-column:span {n}}}");
-    }
-    for n in 2..=500u32 {
-        let _ = writeln!(s, "{o}gr{n}{{grid-row:span {n};height:auto}}");
-    }
-    // Any sum of the 256 tracks (each <= 600 units) fits three base-64 digits. Adding
-    // widths on the paint child avoids touching its owner's geometry or clamping long runs.
+    for n in 2..=200u32 { let _ = writeln!(s, "{o}f{n}{{font-size:{}px}}", fmt(n as f64 * 2.0 / 3.0)); }
+    for n in 1..=600u32 { let px = n * 4; let _ = writeln!(s, "{o}w{n}{{width:{px}px;min-width:{px}px;max-width:{px}px}}"); }
+    for n in 1..=600u32 { let _ = writeln!(s, "{o}mw{n}{{max-width:{}px}}", n * 4); }
+    for n in 1..=100u32 { let _ = writeln!(s, "{o}mt{n}{{margin-top:{}px}}\n{o}mb{n}{{margin-bottom:{}px}}", n * 2, n * 2); }
+    for n in 1..=200u32 { let _ = writeln!(s, "{o}pl{n}{{padding-left:{}px}}\n{o}pr{n}{{padding-right:{}px}}", n * 4, n * 4); }
+    for n in 1..=50u32 { let _ = writeln!(s, "{o}pt{n}{{padding-top:{}px}}\n{o}pb{n}{{padding-bottom:{}px}}", n * 4, n * 4); }
+    for n in 1..=100u32 { let _ = writeln!(s, "{o}ml{n}{{margin-left:-{}px}}", n * 4); }
+    for n in 10..=80u32 { let _ = writeln!(s, "{o}lh{n}{{line-height:{}}}", fmt(n as f64 * 0.05)); }
+    for n in 6..=160u32 { let _ = writeln!(s, "{o}lp{n}{{line-height:{n}px}}"); }
+    for n in 1..=300u32 { let _ = writeln!(s, "{o}h{n}{{height:{}px}}", n * 2); }
+    for n in 1..=15u32 { let _ = writeln!(s, "{o}xi{n}{{padding-left:{}px}}", n * 9 + 3); }
+    for n in 1..=260u32 { let _ = writeln!(s, "{o}gt{n}{{grid-template-columns:repeat({n},max-content)}}"); }
+    for n in 2..=260u32 { let _ = writeln!(s, "{o}gs{n}{{grid-column:span {n}}}"); }
+    for n in 2..=500u32 { let _ = writeln!(s, "{o}gr{n}{{grid-row:span {n};height:auto}}"); }
     for (name, unit) in [("xa", 4), ("xb", 256), ("xd", 16384)] {
-        for n in 1..64 {
-            let _ = writeln!(s, "{o}{name}{n}{{--{name}:{}px}}", n * unit);
-        }
+        for n in 1..64 { let _ = writeln!(s, "{o}{name}{n}{{--{name}:{}px}}", n * unit); }
     }
-    for z in ZOOMS {
-        if z != 100 {
-            let _ = writeln!(s, ".opv.z{z}{{zoom:{}}}", fmt(z as f64 / 100.0));
-        }
-    }
+    for z in ZOOMS { if z != 100 { let _ = writeln!(s, ".opv.z{z}{{zoom:{}}}", fmt(z as f64 / 100.0)); } }
     s.push_str(UTIL);
     for (l, stack) in LATIN {
-        let tail = match l {
-            "s" => r#""Songti SC",SimSun,serif"#,
-            "m" => r#""PingFang SC",monospace"#,
-            _ => r#""PingFang SC","Microsoft YaHei",sans-serif"#,
-        };
+        let tail = match l { "s" => r#""Songti SC",SimSun,serif"#, "m" => r#""PingFang SC",monospace"#, _ => r#""PingFang SC","Microsoft YaHei",sans-serif"# };
         let _ = writeln!(s, "{o}ff{l}{{font-family:{stack},{tail}}}");
     }
-    for (c, stack, generic) in CJK {
-        let _ = writeln!(s, "{o}ff{c}{{font-family:{stack},{generic}}}");
-    }
-    for (l, lstack) in LATIN {
-        for (c, cstack, generic) in CJK {
-            let _ = writeln!(s, "{o}ff{l}-{c}{{font-family:{lstack},{cstack},{generic}}}");
-        }
-    }
+    for (c, stack, generic) in CJK { let _ = writeln!(s, "{o}ff{c}{{font-family:{stack},{generic}}}"); }
+    for (l, lstack) in LATIN { for (c, cstack, generic) in CJK { let _ = writeln!(s, "{o}ff{l}-{c}{{font-family:{lstack},{cstack},{generic}}}"); } }
     s
 }
 
-fn fmt(v: f64) -> String {
-    let s = format!("{v:.2}");
-    let s = s.trim_end_matches('0').trim_end_matches('.');
-    s.to_string()
-}
+fn fmt(v: f64) -> String { format!("{v:.2}").trim_end_matches('0').trim_end_matches('.').to_string() }
 
-/// Layout and tag rules. Specificity stays ≤ (0,2,0) so utilities override them.
 const BASE: &str = r#"/* office-preview: generated by `office-preview css`; edit native/src/css.rs, not this file. */
 .sf-main[data-surface='plugin.tern-office.doc']{padding:0;gap:0;overflow:hidden}
 .opv{flex:1 1 0;min-height:0;overflow:auto;color:#000;background:light-dark(#e8e8ec,#232428);font-family:Calibri,Carlito,"PingFang SC","Microsoft YaHei",sans-serif;font-size:14.67px;line-height:1.2;white-space:normal}
@@ -439,7 +261,6 @@ const BASE: &str = r#"/* office-preview: generated by `office-preview css`; edit
 .opv .tjr{margin-left:auto}
 "#;
 
-/// Text utilities: come last so they beat the color/size families where both apply.
 const UTIL: &str = r#".opv .b{font-weight:bold}
 .opv .nb{font-weight:normal}
 .opv .i{font-style:italic}
@@ -470,44 +291,26 @@ const UTIL: &str = r#".opv .b{font-weight:bold}
 #[cfg(test)]
 mod tests {
     use super::*;
-
     #[test]
     fn office_css_is_current() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../office.css");
-        let on_disk = std::fs::read_to_string(&path).unwrap_or_default();
-        assert!(
-            on_disk == stylesheet(),
-            "office.css is stale: run `cargo run -q -- css > ../office.css` in native/"
-        );
+        let on_disk = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../office.css")).unwrap_or_default();
+        assert!(on_disk == stylesheet(), "office.css is stale: run `cargo run -q -- css > ../office.css` in native/");
     }
-
     #[test]
-    fn sheet_fits_the_manifest_cap() {
-        assert!(stylesheet().len() < 256 * 1024, "{} bytes", stylesheet().len());
-    }
-
+    fn sheet_fits_the_manifest_cap() { assert!(stylesheet().len() < 256 * 1024); }
     #[test]
     fn class_names() {
-        assert_eq!(fg(Rgb(255, 0, 0)), "c700");
-        assert_eq!(bg(Rgb(0xD9, 0xE1, 0xF2)), "k667");
-        assert_eq!(size(22.0).as_deref(), Some("f22"));
-        assert_eq!(width(64.0).as_deref(), Some("w16"));
+        assert_eq!((fg(Rgb(255, 0, 0)), bg(Rgb(0xD9, 0xE1, 0xF2))), ("c700".into(), "k667".into()));
+        assert_eq!((size(22.0).as_deref(), width(64.0).as_deref()), (Some("f22"), Some("w16")));
         let mut s = String::new();
         border(&mut s, Side::Left, Border { line: Line::Thin, color: Some(Rgb(0x80, 0x80, 0x80)) });
         assert_eq!(s, " bl1 bcl222");
-        assert_eq!(font_class("宋体").as_deref(), Some("ffsong"));
-        assert_eq!(font_class("仿宋_GB2312").as_deref(), Some("fffang"));
-        assert_eq!(font_class("Microsoft Sans Serif").as_deref(), Some("ffh"));
-        assert_eq!(font_class("Arial Black").as_deref(), Some("ffimp"));
-        assert_eq!(font_class("Times New Roman").as_deref(), Some("ffs"));
-        assert_eq!(font_class("Noto Sans CJK SC").as_deref(), Some("ffyh"));
-        // Word's per-script faces: a Latin face falls back to the East Asian one for CJK.
-        assert_eq!(font_pair("Times New Roman", "宋体").as_deref(), Some("ffs-song"));
-        assert_eq!(font_pair("Calibri", "").as_deref(), Some("ffh"));
-        assert_eq!(font_pair("", "微软雅黑").as_deref(), Some("ffyh"));
-        assert_eq!(font_pair("黑体", "宋体").as_deref(), Some("ffhei"));
-        assert_eq!(font_pair("Calibri", "Arial").as_deref(), Some("ffh"));
-        let sheet = stylesheet();
-        assert!(sheet.contains(".opv .ffs-song{font-family:\"Times New Roman\""));
+        for (name, exp) in [("宋体", "ffsong"), ("仿宋_GB2312", "fffang"), ("Microsoft Sans Serif", "ffh"), ("Arial Black", "ffimp"), ("Times New Roman", "ffs"), ("Noto Sans CJK SC", "ffyh")] {
+            assert_eq!(font_class(name), Some(exp));
+        }
+        for (l, e, exp) in [("Times New Roman", "宋体", "ffs-song"), ("Calibri", "", "ffh"), ("", "微软雅黑", "ffyh"), ("黑体", "宋体", "ffhei"), ("Calibri", "Arial", "ffh")] {
+            assert_eq!(font_pair(l, e), Some(exp));
+        }
+        assert!(stylesheet().contains(".opv .ffs-song{font-family:\"Times New Roman\""));
     }
 }

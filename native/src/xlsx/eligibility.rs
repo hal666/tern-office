@@ -2,21 +2,7 @@
 use super::sheet::{Merge, MAX_COLS, MAX_ROWS};
 
 #[derive(Default, Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Reason {
-    #[default]
-    None,
-    Merge,
-    Formula,
-    Link,
-    Validation,
-    Rich,
-    Special,
-    Bool,
-    Date,
-    Error,
-    Gap,
-    LegacyGap,
-}
+pub(super) enum Reason { #[default] None, Merge, Formula, Link, Validation, Rich, Special, Bool, Date, Error, Gap, LegacyGap }
 
 impl Reason {
     pub fn text(self) -> Option<&'static str> {
@@ -43,30 +29,21 @@ pub(super) const INVALID: &str = "工作表结构不支持轻编辑";
 pub(super) const TOO_BIG: &str = "工作表超过轻编辑安全上限";
 pub(super) const EDIT_XML_LIMIT: usize = 32 * 1024 * 1024;
 
-/// A validation or formula can cover an entire column. Store its row interval at
-/// O(log MAX_COLS) disjoint column-tree nodes, never an entry per covered cell.
-/// For one node, increasing interval ends suffice to answer a point query by predecessor.
 #[derive(Default)]
-pub(super) struct Ranges {
-    spans: Vec<Span>,
-    bounds: Option<Merge>,
-}
-
+pub(super) struct Ranges { spans: Vec<Span>, bounds: Option<Merge> }
 struct Span { node: u16, lo: u32, hi: u32, why: Reason }
 
 impl Ranges {
     pub fn add(&mut self, r: Merge, why: Reason) {
         if r.c0 >= MAX_COLS || r.r0 > MAX_ROWS { return; }
-        let bounds = self.bounds.get_or_insert(r);
-        bounds.r0 = bounds.r0.min(r.r0); bounds.r1 = bounds.r1.max(r.r1);
-        bounds.c0 = bounds.c0.min(r.c0); bounds.c1 = bounds.c1.max(r.c1);
-        let mut a = MAX_COLS + r.c0;
-        let mut b = MAX_COLS + r.c1.min(MAX_COLS - 1) + 1;
-        let mut add = |n| self.spans.push(Span { node: n as u16, lo: r.r0, hi: r.r1, why });
-        while a < b {
-            if a % 2 != 0 { add(a); a += 1; }
-            if b % 2 != 0 { b -= 1; add(b); }
-            a /= 2; b /= 2;
+        let b = self.bounds.get_or_insert(r);
+        b.r0 = b.r0.min(r.r0); b.r1 = b.r1.max(r.r1); b.c0 = b.c0.min(r.c0); b.c1 = b.c1.max(r.c1);
+        let (mut lo, mut hi) = (MAX_COLS + r.c0, MAX_COLS + r.c1.min(MAX_COLS - 1) + 1);
+        let mut push = |n| self.spans.push(Span { node: n as u16, lo: r.r0, hi: r.r1, why });
+        while lo < hi {
+            if lo & 1 != 0 { push(lo); lo += 1; }
+            if hi & 1 != 0 { hi -= 1; push(hi); }
+            lo >>= 1; hi >>= 1;
         }
     }
 
@@ -88,7 +65,7 @@ impl Ranges {
                     let s = &self.spans[i - 1];
                     if s.node == node && row <= s.hi { return s.why; }
                 }
-                node /= 2;
+                node >>= 1;
             }
         }
         Reason::None

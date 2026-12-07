@@ -8,6 +8,7 @@ end
 local function seg(k: string, label: string, btns: { Node }): Node return ui.el("div", { key = k, class = "op-segment", aria = label, attrs = { role = "group" } }, btns) end
 local function toggle(label: string, act: string, title: string, on: boolean): Node return ui.el("button", { key = act, class = if on then "op-btn on" else "op-btn", text = label, title = title, attrs = { ["aria-pressed"] = tostring(on) }, actions = { click = act } }) end
 local function muted(text: string): Node return ui.text({ ui.span(text, "muted") }) end
+local function controls(children: { Node }): Node return ui.node("col", { role = "office.controls" }, children) end
 
 local function outline_panel(s: any, meta: any): Node
 	local panel = s.outline_panel
@@ -38,13 +39,9 @@ local function advanced_bar(s: any): Node
 end
 local function edit_bar(s: any): Node
 	local items: { Node }, j, draft, dest = {}, s.journal, s.draft, s.destination
-	local is_word = s.meta ~= nil and s.meta.kind == "docx"; local ext = if is_word then ".docx" else ".xlsx"
-	local busy, rev = s.loading or s.saving, preview.revision(s)
-	local selected = s.paragraph ~= nil or (s.sel ~= nil and s.sel.kind == "cell")
-	local conflict = preview.conflict(s)
-	local function status(text: string)
-		table.insert(items, ui.el("span", { class = "op-edit-status", text = text }))
-	end
+	local is_word, busy, rev, conflict = s.meta ~= nil and s.meta.kind == "docx", s.loading or s.saving, preview.revision(s), preview.conflict(s)
+	local ext, selected = if is_word then ".docx" else ".xlsx", s.paragraph ~= nil or (s.sel ~= nil and s.sel.kind == "cell")
+	local function status(text: string) table.insert(items, ui.el("span", { class = "op-edit-status", text = text })) end
 	if conflict then
 		items = { ui.el("span", { class = "op-edit-status", text = "原文件版本已变更；保留了 " .. j.count .. " 项未保存修改，未套用。" }), btn("复制更改", "recover", "复制原版本的修改位置和输入值"), btn("修改 " .. j.count .. " 项 / 审阅", "review", "审阅原版本的未保存修改") }
 	elseif dest or draft then
@@ -52,10 +49,9 @@ local function edit_bar(s: any): Node
 		table.insert(items, ui.el("span", { class = "op-edit-label", text = label }))
 		if f then
 			table.insert(items, ui.node(if f.multiline then "editor" else "input", { key = f.key, text = f.text, cursor = f.cursor, anchor = f.anchor, grow = 1, variant = "field", maxLines = if f.multiline then 6 else nil, aria = if dest then "新 " .. ext .. " 文件的完整路径" else label .. " 的原始输入", placeholder = if dest then "输入未使用的 " .. ext .. " 路径" elseif f.multiline then "输入段落文字" else "输入值" }))
-			if f.multiline then table.insert(items, muted("Enter 确定 · Shift+Enter 段内换行")) end
-			if not dest and not f.multiline then table.insert(items, muted("Enter 下移 · Tab 右移 · Esc 取消")) end
+			if f.multiline then table.insert(items, muted("Enter 确定 · Shift+Enter 段内换行")) elseif not dest then table.insert(items, muted("Enter 下移 · Tab 右移 · Esc 取消")) end
 			table.insert(items, btn(if dest then "写入新文件" else "确定", "apply", if dest then "另存为，不覆盖已有文件" else "确认输入（Enter）", s.saving))
-		else table.insert(items, ui.el("span", { class = "op-edit-status", text = "正在读取原始值…" })) end
+		else status("正在读取原始值…") end
 		table.insert(items, btn("取消", "cancel", "取消输入（Esc）", s.saving))
 	else
 		local reason = edit.selection_reason(s)
@@ -66,8 +62,7 @@ local function edit_bar(s: any): Node
 		if s.save_notice then status(s.save_notice) end
 	end
 	if rev and not conflict and not dest then
-		local history = if draft then draft.field else j
-		local locked = busy or history == nil
+		local history = if draft then draft.field else j; local locked = busy or history == nil
 		table.insert(items, btn("撤销", "undo", "撤销（Ctrl+Z）", locked or #history.undo == 0))
 		table.insert(items, btn("重做", "redo", "重做（Ctrl+Y）", locked or #history.redo == 0))
 		if j.count > 0 then table.insert(items, btn("修改 " .. j.count .. " 项 / 审阅", "review", "查看原值、新值，或放弃修改", locked)) end
@@ -79,18 +74,11 @@ local function edit_bar(s: any): Node
 	table.insert(items, toggle("编辑说明", "edit-help", "查看或收起本窗格的编辑范围和快捷键", s.edit_help == true))
 	if preview.can_open_editor(s) then table.insert(items, advanced_bar(s)) end
 	if s.edit_help then
-		local reason = edit.selection_reason(s)
-		if reason then table.insert(items, ui.el("div", { class = "op-edit-help", text = reason })) end
-		local scope = if is_word then "可修改正文、标题和表格里的普通段落。Enter 确认，Shift+Enter 在段内换行；页眉、域和修订内容只读。"
-			else "可修改已有范围内普通单元格的值。Enter 下移，Tab 右移，Shift 反向。行高列宽只影响当前窗格，不写回文件；公式不在窗格内重算。"
+		local reason = edit.selection_reason(s); if reason then table.insert(items, ui.el("div", { class = "op-edit-help", text = reason })) end
+		local scope = if is_word then "可修改正文、标题和表格里的普通段落。Enter 确认，Shift+Enter 在段内换行；页眉、域和修订内容只读。" else "可修改已有范围内普通单元格的值。Enter 下移，Tab 右移，Shift 反向。行高列宽只影响当前窗格，不写回文件；公式不在窗格内重算。"
 		table.insert(items, ui.el("div", { key = "instructions", class = "op-edit-help", text = scope .. " 双击或 F2 编辑，Esc 取消。Ctrl+C 复制，Ctrl+Z / Ctrl+Y 撤销或重做。Ctrl+S 保存；Ctrl+Shift+S 或 F12 另存为新文件，不覆盖已有文件。" }))
 	end
 	return ui.el("div", { key = "edit", class = "op-edit-tools" }, items)
-end
--- Both strips stay in the native dock event region; CSS places them on either
--- side of the scrolling document without changing editor focus or reveal IDs.
-local function controls(children: { Node }): Node
-	return ui.node("col", { role = "office.controls" }, children)
 end
 local function dock(s: any, meta: any, part: any): Node
 	local c = s.dock_cache
