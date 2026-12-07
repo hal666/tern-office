@@ -1,415 +1,63 @@
-/* Chrome of the Office preview block: dock buttons, the outline panel, waiting screens.
-   Document content is styled by office.css (generated from native/src/css.rs). */
-
-[data-surface='plugin.tern-office.doc'] .op-btn {
-	padding: 1px 8px;
-	border-radius: 5px;
-	color: var(--t2);
-	white-space: nowrap;
-	cursor: pointer;
-}
-
-[data-surface='plugin.tern-office.doc'] .op-btn:hover {
-	background: var(--l1);
-	color: var(--t1);
-}
-
-[data-surface='plugin.tern-office.doc'] .op-btn.off {
-	opacity: 0.35;
-	cursor: default;
-}
-
-[data-surface='plugin.tern-office.doc'] .op-btn.on {
-	background: rgb(33 115 70 / 16%);
-	color: light-dark(#1b6b3f, #7fd3a3);
-}
-
-[data-surface='plugin.tern-office.doc'] .op-cell {
-	max-width: 40%;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	color: var(--t2);
-	font-size: 12px;
-	font-variant-numeric: tabular-nums;
-}
-
-[data-surface='plugin.tern-office.doc'] .op-zoom {
-	min-width: 48px;
-	text-align: center;
-	font-variant-numeric: tabular-nums;
-}
-
-[data-surface='plugin.tern-office.doc'] .op-pos {
-	color: var(--t3);
-	font-size: 12px;
-	white-space: nowrap;
-	font-variant-numeric: tabular-nums;
-}
-
-[data-surface='plugin.tern-office.doc'] .op-wait {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	padding: 24px;
-}
-
-/* The native main remains the reveal target; the dock sizes the second row. */
-.tv-cover:has(> .sf-main[data-surface='plugin.tern-office.doc'][data-role='office.outline']) {
-	display: grid;
-	grid-template-columns: clamp(136px, 24%, 288px) minmax(0, 1fr);
-	grid-template-rows: minmax(0, 1fr) auto;
-}
-
-.sf-main[data-surface='plugin.tern-office.doc'][data-role='office.outline'] + .sf-dock {
-	grid-row: 2;
-	grid-column: 1 / 3;
-}
-
-.sf-main[data-surface='plugin.tern-office.doc'][data-role='office.outline'] {
-	grid-row: 1;
-	grid-column: 2;
-	min-width: 0;
-	min-height: 0;
-	overflow: auto;
-	overflow-y: scroll;
-	scrollbar-width: thin;
-	scrollbar-color: var(--t3) var(--l1);
-	scroll-padding-top: 12px;
-}
-
-.sf-main[data-surface='plugin.tern-office.doc'][data-role='office.outline'] > .opd {
-	flex: 1 0 auto;
-	min-width: 0;
-	min-height: 100%;
-	overflow: visible;
-}
-
-.sf-layer[data-surface='plugin.tern-office.doc'][data-role='office.outline-nav'] {
-	position: relative;
-	inset: auto;
-	grid-row: 1;
-	grid-column: 1;
-	min-width: 0;
-	min-height: 0;
-}
-
-[data-surface='plugin.tern-office.doc'] .op-ol {
-	position: absolute;
-	inset: 0;
-	pointer-events: auto;
-	box-sizing: border-box;
-	overflow: auto;
-	overscroll-behavior: contain;
-	padding: 10px 8px;
-	border-right: 1px solid var(--l2);
-	background: var(--panel);
-	font: 13px/1.4 var(--sans);
-}
-
-[data-surface='plugin.tern-office.doc'] .op-ol-title {
-	padding: 4px 10px 10px;
-	border-bottom: 1px solid var(--l2);
-	margin-bottom: 6px;
-	font-weight: 600;
-	color: var(--t1);
-}
-
-[data-surface='plugin.tern-office.doc'] .op-ol-empty {
-	padding: 8px 10px;
-	color: var(--t2);
-}
-
-[data-surface='plugin.tern-office.doc'] .op-oi {
-	display: block;
-	box-sizing: border-box;
-	width: 100%;
-	height: auto;
-	min-height: 26px;
-	padding: 4px 8px;
-	border: 0;
-	border-left: 2px solid transparent;
-	border-radius: 4px;
-	background: transparent;
-	box-shadow: none;
-	font: 13px/18px var(--sans);
-	text-align: left;
-	white-space: normal;
-	overflow-wrap: anywhere;
-	color: var(--t2);
-	cursor: pointer;
-}
-
-[data-surface='plugin.tern-office.doc'] .op-oi:hover {
-	background: var(--l1);
-}
-
-[data-surface='plugin.tern-office.doc'] .op-l1 {
-	margin-top: 6px;
-	font-weight: 600;
-	color: var(--t1);
-}
-
-[data-surface='plugin.tern-office.doc'] .op-oi.on {
-	border-left-color: var(--accent);
-	background: var(--l1);
-	color: var(--accent);
-}
-
-[data-surface='plugin.tern-office.doc'] .op-l2 { padding-left: 20px; }
-[data-surface='plugin.tern-office.doc'] .op-l3 { padding-left: 32px; }
-[data-surface='plugin.tern-office.doc'] .op-l4 { padding-left: 44px; }
-[data-surface='plugin.tern-office.doc'] .op-l5 { padding-left: 56px; }
-[data-surface='plugin.tern-office.doc'] .op-l6 { padding-left: 68px; }
-
-.sf-dock[data-surface='plugin.tern-office.doc'][data-role='office.word-tools'] {
-	display: flex;
-	flex-flow: row wrap;
-	align-items: center;
-	gap: 6px 16px;
-	padding: 6px 12px;
-	background: var(--panel);
-	border-top: 1px solid var(--l2);
-}
-
-[data-surface='plugin.tern-office.doc'] .op-word-nav {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: flex-end;
-	margin-left: auto;
-	max-width: 100%;
-	gap: 6px;
-}
-
-[data-surface='plugin.tern-office.doc'] .op-edit-tools {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 4px 8px;
-	padding: 3px 0;
-}
-
-/* Keep the input's dock.edit identity; let the launch buttons wrap individually. */
-[data-surface='plugin.tern-office.doc'] .op-edit-tools > .op-advanced {
-	display: contents;
-}
-
-[data-surface='plugin.tern-office.doc'] .op-advanced .op-btn {
-	padding: 3px 10px;
-	background: var(--l1);
-	color: var(--t1);
-}
-
-[data-surface='plugin.tern-office.doc'] .op-advanced .op-btn:first-child {
-	color: var(--accent);
-}
-
-/* One surface for related controls, not a bordered box around every action. */
-[data-surface='plugin.tern-office.doc'] .op-segment {
-	display: flex;
-	flex: 0 0 auto;
-	align-items: center;
-	padding: 1px;
-	border: 1px solid var(--l2);
-	border-radius: 7px;
-	background: var(--l1);
-}
-
-.sf-dock[data-role='office.word-tools'] .op-btn,
-[data-surface='plugin.tern-office.doc'] .op-segment .op-btn {
-	box-sizing: border-box;
-	min-height: 28px;
-	padding: 3px 8px;
-	border: 0;
-	border-radius: 5px;
-	box-shadow: none;
-	background: transparent;
-	font: 13px/20px var(--sans);
-	color: var(--t1);
-}
-
-[data-surface='plugin.tern-office.doc'] .op-segment .op-btn {
-	min-width: 28px;
-	padding: 2px 6px;
-	font-weight: 600;
-}
-
-[data-surface='plugin.tern-office.doc'] .op-segment .op-zoom {
-	min-width: 48px;
-	font-variant-numeric: tabular-nums;
-}
-
-[data-surface='plugin.tern-office.doc'] .op-segment .op-pos {
-	padding: 0 4px;
-	color: var(--t2);
-}
-
-.sf-dock[data-role='office.word-tools'] .op-edit-tools {
-	min-width: 0;
-	max-width: 100%;
-	padding: 0;
-	gap: 4px;
-}
-
-.sf-dock[data-role='office.word-tools'] .op-edit-status,
-.sf-dock[data-role='office.word-tools'] .op-edit-label {
-	margin-right: 6px;
-}
-
-.sf-dock[data-role='office.word-tools'] .op-edit-tools > .op-advanced {
-	display: flex;
-	padding-left: 8px;
-	border-left: 1px solid var(--l2);
-}
-
-.sf-dock[data-role='office.word-tools'] .op-advanced .op-btn:first-child:not(.off),
-.sf-dock[data-role='office.word-tools'] .op-btn.on {
-	background: color-mix(in srgb, var(--accent) 14%, var(--panel));
-	color: var(--accent);
-	font-weight: 600;
-}
-
-.sf-dock[data-surface='plugin.tern-office.doc'] .op-btn:not(.off):hover {
-	background: var(--l2);
-	color: var(--t1);
-}
-
-.sf-dock[data-surface='plugin.tern-office.doc'] .op-btn:not(.off):active {
-	background: color-mix(in srgb, var(--accent) 20%, var(--panel));
-}
-
-.sf-dock[data-surface='plugin.tern-office.doc'] .op-btn:focus-visible {
-	outline: 2px solid var(--accent);
-	outline-offset: 1px;
-}
-
-.sf-dock[data-surface='plugin.tern-office.doc'] .op-btn.off {
-	background: transparent;
-	color: var(--t3);
-	opacity: 1;
-}
-
-[data-surface='plugin.tern-office.doc'] .op-edit-tools .sf-input,
-[data-surface='plugin.tern-office.doc'] .op-edit-tools .sf-editor {
-	flex: 1 1 14em;
-	min-width: 6em;
-}
-
-[data-surface='plugin.tern-office.doc'] .op-edit-status,
-[data-surface='plugin.tern-office.doc'] .op-edit-label {
-	font-size: 12px;
-	color: var(--t2);
-}
-
-[data-surface='plugin.tern-office.doc'] .op-dirty-value {
-	border-bottom: 2px dotted #217346;
-	min-width: 6px;
-	white-space: pre;
-}
-
-[data-surface='plugin.tern-office.doc'] .op-word-selected {
-	outline: 2px solid var(--accent);
-	outline-offset: 1px;
-}
-
-[data-surface='plugin.tern-office.doc'] .op-word-value {
-	border-bottom: 2px dotted var(--accent);
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
-}
-
-[data-surface='plugin.tern-office.doc'] .op-word-value:empty::after {
-	content: "\00a0";
-}
-
-[data-surface='plugin.tern-office.doc'] .op-review-change {
-	display: grid;
-	grid-template-columns: minmax(5em, 1fr) minmax(2em, 2fr) auto minmax(2em, 2fr);
-	align-items: baseline;
-	gap: 8px;
-	border-bottom: 1px solid var(--l2);
-	padding: 4px 0;
-}
-
-[data-surface='plugin.tern-office.doc'] .op-review-address {
-	font-weight: 600;
-	overflow-wrap: anywhere;
-}
-
-[data-surface='plugin.tern-office.doc'] .op-review-value {
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
-	max-height: 5em;
-	overflow: auto;
-}
-
-[data-surface='plugin.tern-office.doc'] .op-review-arrow {
-	color: var(--t3);
-}
-
-/* A native split provides pointer capture and a live divider, not two visible panes.
-   The box lengths (2500 / 625 plus the 8px grip) match lib/size_handle.luau.
-   Clip it to the individual header at rest, leaving the border itself grabbable. */
+[data-surface='plugin.tern-office.doc'] .op-btn { padding: 1px 8px; border-radius: 5px; color: var(--t2); white-space: nowrap; cursor: pointer; }
+[data-surface='plugin.tern-office.doc'] .op-btn:hover { background: var(--l1); color: var(--t1); }
+[data-surface='plugin.tern-office.doc'] .op-btn.off { opacity: 0.35; cursor: default; }
+[data-surface='plugin.tern-office.doc'] .op-btn.on { background: rgb(33 115 70 / 16%); color: light-dark(#1b6b3f, #7fd3a3); }
+[data-surface='plugin.tern-office.doc'] .op-cell { max-width: 40%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t2); font-size: 12px; font-variant-numeric: tabular-nums; }
+[data-surface='plugin.tern-office.doc'] .op-zoom { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
+[data-surface='plugin.tern-office.doc'] .op-pos { color: var(--t3); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+[data-surface='plugin.tern-office.doc'] .op-wait { display: flex; flex-direction: column; gap: 8px; padding: 24px; }
+.tv-cover:has(> .sf-main[data-surface='plugin.tern-office.doc'][data-role='office.outline']) { display: grid; grid-template-columns: clamp(136px, 24%, 288px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+.sf-main[data-surface='plugin.tern-office.doc'][data-role='office.outline'] + .sf-dock { grid-row: 2; grid-column: 1 / 3; }
+.sf-main[data-surface='plugin.tern-office.doc'][data-role='office.outline'] { grid-row: 1; grid-column: 2; min-width: 0; min-height: 0; overflow: auto; overflow-y: scroll; scrollbar-width: thin; scrollbar-color: var(--t3) var(--l1); scroll-padding-top: 12px; }
+.sf-main[data-surface='plugin.tern-office.doc'][data-role='office.outline'] > .opd { flex: 1 0 auto; min-width: 0; min-height: 100%; overflow: visible; }
+.sf-layer[data-surface='plugin.tern-office.doc'][data-role='office.outline-nav'] { position: relative; inset: auto; grid-row: 1; grid-column: 1; min-width: 0; min-height: 0; }
+[data-surface='plugin.tern-office.doc'] .op-ol { position: absolute; inset: 0; pointer-events: auto; box-sizing: border-box; overflow: auto; overscroll-behavior: contain; padding: 10px 8px; border-right: 1px solid var(--l2); background: var(--panel); font: 13px/1.4 var(--sans); }
+[data-surface='plugin.tern-office.doc'] .op-ol-title { padding: 4px 10px 10px; border-bottom: 1px solid var(--l2); margin-bottom: 6px; font-weight: 600; color: var(--t1); }
+[data-surface='plugin.tern-office.doc'] .op-ol-empty { padding: 8px 10px; color: var(--t2); }
+[data-surface='plugin.tern-office.doc'] .op-oi { display: block; box-sizing: border-box; width: 100%; height: auto; min-height: 26px; padding: 4px 8px; border: 0; border-left: 2px solid transparent; border-radius: 4px; background: transparent; box-shadow: none; font: 13px/18px var(--sans); text-align: left; white-space: normal; overflow-wrap: anywhere; color: var(--t2); cursor: pointer; }
+[data-surface='plugin.tern-office.doc'] .op-oi:hover { background: var(--l1); }
+[data-surface='plugin.tern-office.doc'] .op-l1 { margin-top: 6px; font-weight: 600; color: var(--t1); }
+[data-surface='plugin.tern-office.doc'] .op-oi.on { border-left-color: var(--accent); background: var(--l1); color: var(--accent); }
+[data-surface='plugin.tern-office.doc'] .op-l2 { padding-left: 20px; } [data-surface='plugin.tern-office.doc'] .op-l3 { padding-left: 32px; } [data-surface='plugin.tern-office.doc'] .op-l4 { padding-left: 44px; } [data-surface='plugin.tern-office.doc'] .op-l5 { padding-left: 56px; } [data-surface='plugin.tern-office.doc'] .op-l6 { padding-left: 68px; }
+.sf-dock[data-surface='plugin.tern-office.doc'][data-role='office.word-tools'] { display: flex; flex-flow: row wrap; align-items: center; gap: 6px 16px; padding: 6px 12px; background: var(--panel); border-top: 1px solid var(--l2); }
+[data-surface='plugin.tern-office.doc'] .op-word-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; margin-left: auto; max-width: 100%; gap: 6px; }
+[data-surface='plugin.tern-office.doc'] .op-edit-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 3px 0; }
+[data-surface='plugin.tern-office.doc'] .op-edit-tools > .op-advanced { display: contents; }
+[data-surface='plugin.tern-office.doc'] .op-advanced .op-btn { padding: 3px 10px; background: var(--l1); color: var(--t1); }
+[data-surface='plugin.tern-office.doc'] .op-advanced .op-btn:first-child { color: var(--accent); }
+[data-surface='plugin.tern-office.doc'] .op-segment { display: flex; flex: 0 0 auto; align-items: center; padding: 1px; border: 1px solid var(--l2); border-radius: 7px; background: var(--l1); }
+.sf-dock[data-role='office.word-tools'] .op-btn, [data-surface='plugin.tern-office.doc'] .op-segment .op-btn { box-sizing: border-box; min-height: 28px; padding: 3px 8px; border: 0; border-radius: 5px; box-shadow: none; background: transparent; font: 13px/20px var(--sans); color: var(--t1); }
+[data-surface='plugin.tern-office.doc'] .op-segment .op-btn { min-width: 28px; padding: 2px 6px; font-weight: 600; }
+[data-surface='plugin.tern-office.doc'] .op-segment .op-zoom { min-width: 48px; font-variant-numeric: tabular-nums; }
+[data-surface='plugin.tern-office.doc'] .op-segment .op-pos { padding: 0 4px; color: var(--t2); }
+.sf-dock[data-role='office.word-tools'] .op-edit-tools { min-width: 0; max-width: 100%; padding: 0; gap: 4px; }
+.sf-dock[data-role='office.word-tools'] .op-edit-status, .sf-dock[data-role='office.word-tools'] .op-edit-label { margin-right: 6px; }
+.sf-dock[data-role='office.word-tools'] .op-edit-tools > .op-advanced { display: flex; padding-left: 8px; border-left: 1px solid var(--l2); }
+.sf-dock[data-role='office.word-tools'] .op-advanced .op-btn:first-child:not(.off), .sf-dock[data-role='office.word-tools'] .op-btn.on { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); color: var(--accent); font-weight: 600; }
+.sf-dock[data-surface='plugin.tern-office.doc'] .op-btn:not(.off):hover { background: var(--l2); color: var(--t1); }
+.sf-dock[data-surface='plugin.tern-office.doc'] .op-btn:not(.off):active { background: color-mix(in srgb, var(--accent) 20%, var(--panel)); }
+.sf-dock[data-surface='plugin.tern-office.doc'] .op-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sf-dock[data-surface='plugin.tern-office.doc'] .op-btn.off { background: transparent; color: var(--t3); opacity: 1; }
+[data-surface='plugin.tern-office.doc'] .op-edit-tools .sf-input, [data-surface='plugin.tern-office.doc'] .op-edit-tools .sf-editor { flex: 1 1 14em; min-width: 6em; }
+[data-surface='plugin.tern-office.doc'] .op-edit-status, [data-surface='plugin.tern-office.doc'] .op-edit-label { font-size: 12px; color: var(--t2); }
+[data-surface='plugin.tern-office.doc'] .op-dirty-value { border-bottom: 2px dotted #217346; min-width: 6px; white-space: pre; }
+[data-surface='plugin.tern-office.doc'] .op-word-selected { outline: 2px solid var(--accent); outline-offset: 1px; }
+[data-surface='plugin.tern-office.doc'] .op-word-value { border-bottom: 2px dotted var(--accent); white-space: pre-wrap; overflow-wrap: anywhere; }
+[data-surface='plugin.tern-office.doc'] .op-word-value:empty::after { content: "\00a0"; }
+[data-surface='plugin.tern-office.doc'] .op-review-change { display: grid; grid-template-columns: minmax(5em, 1fr) minmax(2em, 2fr) auto minmax(2em, 2fr); align-items: baseline; gap: 8px; border-bottom: 1px solid var(--l2); padding: 4px 0; }
+[data-surface='plugin.tern-office.doc'] .op-review-address { font-weight: 600; overflow-wrap: anywhere; }
+[data-surface='plugin.tern-office.doc'] .op-review-value { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 5em; overflow: auto; }
+[data-surface='plugin.tern-office.doc'] .op-review-arrow { color: var(--t3); }
 .xg > .xh, .xg > .xr { overflow: visible; padding: 0; }
-.xg .op-axis-label {
-	flex: 1 1 auto;
-	align-self: stretch;
-	min-height: 0;
-	padding: 1px 3px;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	overflow: hidden;
-}
-.xg > .xh > .sf-split,
-.xg > .xr > .sf-split {
-	position: absolute;
-	inset: 0;
-	width: calc(100% + 1px);
-	height: calc(100% + 1px);
-	overflow: hidden;
-	pointer-events: none;
-	--sf-split-gap: 8px;
-}
-.xg > .xh > .sf-split:not(.held) { clip-path: inset(0 0 0 51%); }
-.xg > .xr > .sf-split:not(.held) { clip-path: inset(51% 0 0 0); }
-.xg .sf-split > .sf-split-box {
-	position: absolute;
-	width: 100%;
-	height: 100%;
-	padding: 0;
-	border: none;
-	border-radius: 0;
-	background: transparent;
-	box-shadow: none;
-}
+.xg .op-axis-label { flex: 1 1 auto; align-self: stretch; min-height: 0; padding: 1px 3px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.xg > .xh > .sf-split, .xg > .xr > .sf-split { position: absolute; inset: 0; width: calc(100% + 1px); height: calc(100% + 1px); overflow: hidden; pointer-events: none; --sf-split-gap: 8px; }
+.xg > .xh > .sf-split:not(.held) { clip-path: inset(0 0 0 51%); } .xg > .xr > .sf-split:not(.held) { clip-path: inset(51% 0 0 0); }
+.xg .sf-split > .sf-split-box { position: absolute; width: 100%; height: 100%; padding: 0; border: none; border-radius: 0; background: transparent; box-shadow: none; }
 .xg .sf-split-pane { background: transparent; }
-.xg > .xh > .sf-split > .sf-split-box { left: -7px; top: 0; width: 2508px; }
-.xg > .xr > .sf-split > .sf-split-box { top: -5px; left: 0; height: 633px; }
-.xg .sf-split-body,
-.xg .sf-split-grip,
-.xg .sf-split-tip { display: none; }
-.xg .sf-split .sf-split-handle {
-	pointer-events: auto;
-	overflow: hidden;
-	background: transparent !important; /* Override all native hairline grip states. */
-}
-.xg > .xh:has(.sf-split.held),
-.xg > .xr:has(.sf-split.held) { z-index: 5; }
-.xg .sf-split.held { overflow: visible; }
-/* An unclipped reference box should never add blank scrollable space; hidden
-   retains even the current nonzero scroll offset for the duration of capture. */
-.opv:has(.xg .sf-split.held) { overflow: hidden; }
-/* The actual Excel boundary is 7px / 5px into the grip, including on a zoomed sheet. */
-.xg .sf-split-handle:hover::after,
-.xg .sf-split-handle.held::after {
-	content: "";
-	position: absolute;
-	pointer-events: none;
-	background: var(--accent);
-}
-.xg > .xh .sf-split-handle::after { inset: 0 auto 0 5px; width: 2px; }
-.xg > .xr .sf-split-handle::after { inset: 3px 0 auto; height: 2px; }
+.xg > .xh > .sf-split > .sf-split-box { left: -7px; top: 0; width: 2508px; } .xg > .xr > .sf-split > .sf-split-box { top: -5px; left: 0; height: 633px; }
+.xg .sf-split-body, .xg .sf-split-grip, .xg .sf-split-tip { display: none; }
+.xg .sf-split .sf-split-handle { pointer-events: auto; overflow: hidden; background: transparent !important; }
+.xg > .xh:has(.sf-split.held), .xg > .xr:has(.sf-split.held) { z-index: 5; } .xg .sf-split.held { overflow: visible; } .opv:has(.xg .sf-split.held) { overflow: hidden; }
+.xg .sf-split-handle:hover::after, .xg .sf-split-handle.held::after { content: ""; position: absolute; pointer-events: none; background: var(--accent); }
+.xg > .xh .sf-split-handle::after { inset: 0 auto 0 5px; width: 2px; } .xg > .xr .sf-split-handle::after { inset: 3px 0 auto; height: 2px; }
 .xg > .op-size-span { contain: inline-size; justify-self: stretch; }

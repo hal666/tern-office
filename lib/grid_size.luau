@@ -1,138 +1,58 @@
 --!strict
--- Pane-local sizing of the native sheet grid (both XLSX and BIFF XLS use the same renderer).
-local grid = require("./grid")
-local handle = require("./size_handle")
+local grid, handle = require("./grid"), require("./size_handle")
+local M, W, H, WIDE = {}, "%f[^%s%z]w(%d+)%f[%s%z]", "%f[^%s%z]h(%d+)%f[%s%z]", "op-size-span"
 
-local M = {}
-export type Sizes = { cols: { [string]: number }, rows: { [string]: number } } -- Excel numbers as JSON object keys; values in px
-
-type Node = { [string]: any }
--- Match a whole class, including at either end, without copying a padded class string.
-local W = "%f[^%s%z]w(%d+)%f[%s%z]"
-local H = "%f[^%s%z]h(%d+)%f[%s%z]"
-local WIDE = "op-size-span" -- stretch to the tracks when their sum exceeds the largest native width class
-
-local function units(head: Node, pattern: string, fallback: number): number
-	local n = string.match(head.p.class or "", pattern)
-	return if n then tonumber(n) :: number else fallback
+local function units(head: any, pat: string, fb: number): number local n = string.match(head.p.class or "", pat); return if n then tonumber(n) :: number else fb end
+function M.pixels(head: any, axis: string): number return if axis == "col" then units(head, W, 16) * 4 else units(head, H, 10) * 2 end
+local function set_token(ix: any, node: any, pat: string, tok: string)
+	local base, mk = grid.base_class(ix, node); local a, b = string.find(base, pat)
+	if not a and pat == W then a, b = string.find(base, WIDE, 1, true) end
+	if a and b then if string.sub(base, a, b) == tok then return end; base = string.sub(base, 1, a - 1) .. tok .. string.sub(base, b + 1)
+	else base = if base == "" then tok else base .. " " .. tok end
+	grid.set_base_class(ix, node, base, mk)
 end
-
-function M.pixels(head: Node, axis: string): number
-	return if axis == "col" then units(head, W, 16) * 4 else units(head, H, 10) * 2
-end
-
--- grid.mark appends one class and saves its previous base. Update that base too, so the
--- active highlight survives a drag and clearing it later doesn't undo the new dimension.
-local function set_token(ix: grid.Index, node: Node, pattern: string, token: string)
-	local marked = ix.marked[node]
-	local base: string = if marked == nil then node.p.class or "" else marked or ""
-	local a, b = string.find(base, pattern)
-	if not a and pattern == W then
-		a, b = string.find(base, WIDE, 1, true)
-	end
-	if a and b then
-		if string.sub(base, a, b) == token then return end
-		base = string.sub(base, 1, a - 1) .. token .. string.sub(base, b + 1)
-	else
-		base = if base == "" then token else base .. " " .. token
-	end
-	if marked ~= nil then
-		ix.marked[node] = base
-		node.p.class = base .. " " .. (string.match(node.p.class, "%S+$") :: string)
-	else
-		node.p.class = base
-	end
-end
-
--- Only look at this column's covering cells; skip straight over vertical merges. During
--- mount, a merge that touched the previous overridden column already has its final width.
-local function column_cells(ix: grid.Index, n: number, token: string, previous: number)
-	local i = 1
-	while i <= #ix.rows do
-		local cell = ix.at[ix.rows[i]][n]
-		if not cell then i += 1; continue end
-		if cell.c == cell.c2 then
-			set_token(ix, cell.node, W, token)
-		else
-			local first = ix.col_at[cell.c]
-			if first > previous then
-				local total = 0
-				for j = first, ix.col_at[cell.c2] do
-					total += units(ix.col_head[ix.cols[j]], W, 16)
-				end
-				set_token(ix, cell.node, W, if total <= 600 then "w" .. total else WIDE)
+local function column_cells(ix: any, n: number, tok: string, prev: number)
+	local i, rn, rows, merges = 1, ix.row_nodes, ix.rows, ix.merges
+	while i <= #rn do
+		local m = merges and merges[rows[i]] and merges[rows[i]][n]
+		if m then
+			if m.c == m.c2 then set_token(ix, m.node, W, tok)
+			elseif ix.col_at[m.c] > prev then
+				local tot = 0; for j = ix.col_at[m.c], ix.col_at[m.c2] do tot += units(ix.col_head[ix.cols[j]], W, 16) end
+				set_token(ix, m.node, W, if tot <= 600 then "w" .. tot else WIDE)
 			end
-		end
-		i = ix.row_at[cell.r2] + 1
+			i = ix.row_at[m.r2] + 1
+		else local node = rn[i][n]; if node then set_token(ix, node, W, tok) end; i += 1 end
 	end
 end
-
-local function row_cells(ix: grid.Index, n: number, token: string)
-	local line = ix.at[n]
-	local j = 1
-	while j <= #ix.cols do
-		local cell = line[ix.cols[j]]
-		if not cell then j += 1; continue end
-		-- grN has height:auto: the cell stretches to the *sum* of its row tracks, not
-		-- the dragged row's height. Even a merge wider than this part is visited once.
-		if cell.r == cell.r2 then set_token(ix, cell.node, H, token) end
-		j = ix.col_at[cell.c2] + 1
+local function row_cells(ix: any, n: number, tok: string)
+	local ri = ix.row_at[n]; if not ri then return end
+	local line, cols, mrow, j = ix.row_nodes[ri], ix.cols, ix.merges and ix.merges[n], 1
+	while j <= #cols do
+		local c = cols[j]; local m = mrow and mrow[c]
+		if m then if m.r == m.r2 then set_token(ix, m.node, H, tok) end; j = ix.col_at[m.c2] + 1
+		else local node = line[c]; if node then set_token(ix, node, H, tok) end; j += 1 end
 	end
 end
-
-function M.apply(ix: grid.Index, sizes: Sizes, axis: string, n: number)
-	local col = axis == "col"
-	local head = (if col then ix.col_head else ix.row_head)[n]
-	if not head then return end -- the Excel index may be hidden or on another part
-	local px = (if col then sizes.cols else sizes.rows)[tostring(n)]
-	if not px then return end
-	local token = if col then "w" .. (px // 4) else "h" .. (px // 2)
-	set_token(ix, head, if col then W else H, token)
-	handle.mount(head, axis, px)
-	if col then
-		column_cells(ix, n, token, 0)
-		grid.spill_column(ix, n)
-	else
-		row_cells(ix, n, token)
-	end
+function M.apply(ix: any, sizes: any, axis: string, n: number)
+	local col = axis == "col"; local head = (if col then ix.col_head else ix.row_head)[n]
+	local px = head and (if col then sizes.cols else sizes.rows)[tostring(n)]; if not px then return end
+	local tok = if col then "w" .. (px // 4) else "h" .. (px // 2)
+	set_token(ix, head, if col then W else H, tok); handle.mount(head, axis, px)
+	if col then column_cells(ix, n, tok, 0); grid.spill_column(ix, n) else row_cells(ix, n, tok) end
 end
-
-function M.mount(ix: grid.Index, sizes: Sizes?)
-	-- Put every header at its final width before measuring horizontal merges, including
-	-- when several columns in the same merge have saved overrides on a freshly read part.
+function M.mount(ix: any, sizes: any?)
 	local changed: { number }? = nil
 	for _, c in ix.cols do
-		local head = ix.col_head[c]
-		local px = if sizes then sizes.cols[tostring(c)] else nil
-		local w = if px then px // 4 else units(head, W, 0)
-		if px or w == 0 then
-			-- A missing native width must pin the actual track and cells to 64px,
-			-- not just position the divider there above a max-content track.
-			if w == 0 then w = 16 end
-			set_token(ix, head, W, "w" .. w)
-			if not changed then changed = {} end
-			table.insert(changed, c)
-		end
+		local head = ix.col_head[c]; local px = sizes and sizes.cols[tostring(c)]; local w = if px then px // 4 else units(head, W, 0)
+		if px or w == 0 then if w == 0 then w = 16 end; set_token(ix, head, W, "w" .. w); changed = changed or {}; table.insert(changed :: any, c) end
 		handle.mount(head, "col", w * 4)
 	end
-	if changed then
-		local previous = 0
-		for _, c in changed do
-			column_cells(ix, c, "w" .. units(ix.col_head[c], W, 16), previous)
-			grid.spill_column(ix, c)
-			previous = ix.col_at[c]
-		end
-	end
+	if changed then local prev = 0; for _, c in changed do column_cells(ix, c, "w" .. units(ix.col_head[c], W, 16), prev); grid.spill_column(ix, c); prev = ix.col_at[c] end end
 	for _, r in ix.rows do
-		local head = ix.row_head[r]
-		local px = if sizes then sizes.rows[tostring(r)] else nil
-		if px then
-			local token = "h" .. (px // 2)
-			set_token(ix, head, H, token)
-			row_cells(ix, r, token)
-		end
+		local head = ix.row_head[r]; local px = sizes and sizes.rows[tostring(r)]
+		if px then local tok = "h" .. (px // 2); set_token(ix, head, H, tok); row_cells(ix, r, tok) end
 		handle.mount(head, "row", px or M.pixels(head, "row"))
 	end
 end
-
 return M

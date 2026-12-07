@@ -1,60 +1,34 @@
 import { lstat, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 
-export function failure(code, message) {
-  return Object.assign(new Error(message), { code });
-}
-export function demand(condition, message, code = 'INVALID_REQUEST') {
-  if (!condition) throw failure(code, message);
-}
-export function object(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
+export const failure = (code, message) => Object.assign(new Error(message), { code });
+export const demand = (cond, message, code = 'INVALID_REQUEST') => { if (!cond) throw failure(code, message); };
+export const object = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+export const within = (root, dest) => { const rel = path.relative(root, dest); return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel); };
+export function errorResult(error) {
+  let msg = typeof error?.message === 'string' ? error.message : 'Operation failed.';
+  for (const name of ['UNIVER_LICENSE', 'UNIVER_LICENSE_KEY']) { const v = process.env[name]; if (v) msg = msg.replaceAll(v, '[redacted]'); }
+  return { ok: false, code: /^[A-Z][A-Z0-9_]{0,79}$/.test(error?.code) ? error.code : 'OFFICE_ERROR', error: msg.replace(/\bBearer\s+[^\s"']+/gi, 'Bearer [redacted]').split(/\r?\n/, 1)[0].slice(0, 1024) };
 }
 export function localPath(value) {
   demand(typeof value === 'string' && value.trim() && !/[\x00-\x1f]/.test(value), 'Expected a local filesystem path.');
   demand(!/^[\\/]{2}|^[A-Za-z]:(?![\\/])|^[\\/](?![\\/])/.test(value), 'Use a local drive path, not a device, network or drive-relative path.');
-  const segments = value.replace(/^[A-Za-z]:/, '').split(/[\\/]/);
-  demand(segments.every(s => !s || s === '.' || s === '..' || (!/[<>:"|?*]|[ .]$/.test(s) && !/^(?:CON|PRN|AUX|NUL|CLOCK\$|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³])(?:\.|$)/i.test(s))), 'Invalid Windows path component.');
+  const segs = value.replace(/^[A-Za-z]:/, '').split(/[\\/]/);
+  demand(segs.every(s => !s || s === '.' || s === '..' || (!/[<>:"|?*]|[ .]$/.test(s) && !/^(?:CON|PRN|AUX|NUL|CLOCK\$|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³])(?:\.|$)/i.test(s))), 'Invalid Windows path component.');
 }
 export async function workspaceRoot(value) {
-  localPath(value);
-  demand(path.isAbsolute(value), 'workspace must be an absolute local directory.');
-  const root = await realpath(value);
-  localPath(root);
-  demand((await stat(root)).isDirectory(), 'workspace must be an existing directory.');
+  localPath(value); demand(path.isAbsolute(value), 'workspace must be an absolute local directory.');
+  const root = await realpath(value); localPath(root); demand((await stat(root)).isDirectory(), 'workspace must be an existing directory.');
   return root;
 }
-function within(root, dest) {
-  const rel = path.relative(root, dest);
-  return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
-}
-// Walk existing ancestors even for a new output. A dangling link is not a missing directory.
-export async function scopedPath(root, value, { output = false, directory = false } = {}) {
+export async function scopedPath(root, value) {
   localPath(value);
   const candidate = path.resolve(root, value);
   demand(within(root, candidate), 'Path is outside the workspace.', 'SCOPE_DENIED');
-  let entry = candidate;
-  for (;;) {
-    let info;
-    try { info = await lstat(entry); }
-    catch (error) {
-      if (error.code !== 'ENOENT' || !output || entry === root) throw error;
-      entry = path.dirname(entry);
-      continue;
-    }
-    // Reject leaf links for writes; do not accidentally overwrite their targets.
-    demand(!(output && entry === candidate && info.isSymbolicLink()), 'Output cannot be a link.', 'SCOPE_DENIED');
-    const actual = await realpath(entry);
-    const dest = path.resolve(actual, path.relative(entry, candidate));
-    localPath(dest);
-    demand(within(root, dest), 'Path resolves outside the workspace.', 'SCOPE_DENIED');
-    const target = await stat(actual);
-    if (entry !== candidate || directory) demand(target.isDirectory(), 'Expected a directory.');
-    else {
-      demand(target.isFile(), 'Expected a regular file.');
-      // A hard link can make a workspace write affect an unrelated location.
-      if (output) demand(target.nlink === 1, 'Refusing to write through a hard link.', 'SCOPE_DENIED');
-    }
-    return dest;
-  }
+  await lstat(candidate);
+  const dest = await realpath(candidate);
+  localPath(dest);
+  demand(within(root, dest), 'Path resolves outside the workspace.', 'SCOPE_DENIED');
+  demand((await stat(dest)).isFile(), 'Expected a regular file.');
+  return dest;
 }
