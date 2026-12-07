@@ -15,6 +15,12 @@ tern open "C:\Documents\report.xlsx"
 
 You can also click a document in Tern’s Files panel, drop it on a pane’s split target, or choose **Open with → Tern** in Windows Explorer. PDFs open in Tern’s own viewer.
 
+update：
+
+```powershell
+tern plugin install . --force
+```
+
 ## What opens in the native pane?
 
 | Format | Extensions | What you can preview |

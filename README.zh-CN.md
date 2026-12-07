@@ -15,6 +15,13 @@ tern open "C:\文档\报表.xlsx"
 
 也可以在 Tern 的 Files 面板中点击文件，将文件拖到窗格的分屏提示区，或在 Windows 资源管理器中选择**打开方式 → Tern**。PDF 由 Tern 自带的查看器打开。
 
+更新插件：
+
+```powershell
+tern plugin install . --force
+```
+
+
 ## 原生窗格支持哪些格式？
 
 | 格式 | 支持的扩展名 | 预览内容 |
