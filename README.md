@@ -31,6 +31,8 @@ tern plugin install . --force
 
 Use **−** and **+** at the bottom of the pane to zoom from 50% to 200%. Click the percentage to return to 100%. Zoom changes the view, not the file.
 
+The toolbar above the document shows read-only status and unsaved changes. Use it to edit, copy, review or save; **编辑说明** lists shortcuts, editing limits and the reason a selection is read-only. Right-click a paragraph or cell for actions on that target. Sheet tabs, navigation and zoom stay below the document.
+
 ## Excel preview and editing
 
 ![Native Excel preview of a fictional workshop schedule: the course column has been widened, G9 is selected, and its row and column are highlighted.](assets/xlsx.png)
@@ -51,7 +53,7 @@ Light editing changes values in the existing grid; it does not insert rows or co
 
 ## Word preview and editing
 
-![Native Word preview of the sample workshop handbook, with its three-section outline open beside the day's timetable and the editing toolbar below.](assets/docx.png)
+![Native Word preview of the sample workshop handbook, with its three-section outline beside the day's timetable.](assets/docx.png)
 
 Click **目录** at the bottom to open the outline, then click a heading to jump to it. The outline also works in read-only documents.
 
@@ -82,7 +84,7 @@ With an editable `.xlsx` cell selected, printable keys enter text. Use the pane 
 | `+` / `-` / `0` | Zoom in / out / reset (50%–200%) |
 | `o` | Word: show or hide the outline. Click a heading to jump to its position in the text, including in read-only previews. |
 | `h` | xlsx: toggle crosshair highlight |
-| `Ctrl+C` | Copy selected cell |
+| `Ctrl+C` | Copy the selected paragraph or cell |
 | `r` | Reload. In Word previews, this also resets zoom to 100%. |
 
 ## Native renderer limitations

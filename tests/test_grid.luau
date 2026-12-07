@@ -172,12 +172,12 @@ do
 	def.event(st, { ev = "action", id = "main." .. st.node_key .. ".0.2:2", act = "c" }, cx)
 	eq(st.sel.r * 10 + st.sel.c, 22, "click selects")
 	local v = def.view(st, cx)
-	local info = nil
-	for _, n in v.dock.c[1].c do
-		if n.p and n.p.key == "cell" then
-			info = n.p.text
-		end
+	local function address_text(node)
+		if node.p and node.p.key == "cell" then return node.p.text end
+		for _, child in node.c or {} do local text = address_text(child); if text then return text end end
+		return nil
 	end
+	local info = address_text(v.dock)
 	eq(info, "B2  merged", "name box shows address and text")
 
 	eq(def.key(st, { name = "h", text = "h" }, cx), true, "h toggles the crosshair")

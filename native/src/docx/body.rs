@@ -200,6 +200,28 @@ fn hyperlink_target(instr: &str) -> Option<String> {
     (url.contains("://") || url.starts_with("mailto:")).then(|| url.to_string())
 }
 
+// When Word structure is flattened to plain display text (notably a field result),
+// keep the reason for a rejected target. This never determines edit eligibility.
+fn paragraph_reason(p: X, split: bool, restricted: bool) -> Option<&'static str> {
+    if split { return Some("pageBreak"); }
+    if p.ancestors().any(|n| is(n, "w", "sdt")) { return Some("control"); }
+    p.descendants().filter(X::is_element).find_map(|n| {
+        let tag = n.tag_name();
+        match (xml::prefix(tag.namespace()), tag.name()) {
+            ("w", "fldSimple" | "fldChar" | "instrText") => Some("field"),
+            ("w", "bookmarkStart" | "bookmarkEnd") => Some("bookmark"),
+            ("w", "commentRangeStart" | "commentRangeEnd" | "commentReference") => Some("comment"),
+            ("w", "permStart" | "permEnd") => Some("range"),
+            ("w", "sdt") => Some("control"),
+            ("w", "hyperlink") => Some("link"),
+            ("w", "drawing" | "pict" | "object") => Some("drawing"),
+            ("m", "oMath" | "oMathPara") => Some("math"),
+            ("w", "footnoteReference" | "endnoteReference") => Some("note"),
+            _ => None,
+        }
+    }).or(restricted.then_some("range"))
+}
+
 impl Ctx<'_> {
     // ---- blocks ---------------------------------------------------------------------------
 
@@ -460,8 +482,9 @@ impl Ctx<'_> {
         groups.push((cur, false));
         let n_groups = groups.len();
         let offset = p.range().start;
-        let editable = n_groups == 1 && self.blocked_edits.as_ref().is_some_and(|skip| !skip.contains(&offset))
-            && crate::edit::word::editable_paragraph(p);
+        let blocked = self.blocked_edits.as_ref().map(|skip| skip.contains(&offset));
+        let editable = n_groups == 1 && blocked == Some(false) && crate::edit::word::editable_paragraph(p);
+        let reason = blocked.filter(|_| !editable).and_then(|restricted| paragraph_reason(p, n_groups != 1, restricted));
         let mut lead = Some(lead);
         for (gi, (items, brk)) in groups.into_iter().enumerate() {
             let first = gi == 0;
@@ -478,6 +501,7 @@ impl Ctx<'_> {
             let anchor = heading.take_if(|_| n_groups == 1 ||
                 items.iter().any(|i| matches!(i, Item::Seg(s) if !s.text.trim().is_empty())));
             let mut node = build_p(&p_cls, &pc, if first { lead.take().unwrap_or_default() } else { Vec::new() }, items);
+            if let Some(reason) = reason { node = node.prop("wordReason", reason); }
             if editable || anchor.is_some() {
                 let key = format!("{}{offset}", if editable { "wp" } else { "wh" });
                 if let Some((level, text)) = anchor {
@@ -832,7 +856,7 @@ fn build_p(cls: &str, pc: &PClass, lead: Vec<Node>, items: Vec<Item>) -> Node {
         }
     }
     if kids.is_empty() {
-        return p.text("\u{00A0}");
+        return p.text("\u{00A0}").prop("wordBlank", true);
     }
     let plain_first = kids[0].kind == "el"
         && kids[0].props.get("class").is_none()

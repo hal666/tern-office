@@ -29,8 +29,12 @@ pub(crate) fn render(path:&Path, f:&File, ext:&str, revision:&str, out:&mut crat
         let doc=word::load(f)?;
         (doc.render(out)?,!doc.in_place(),WORD_COPY,"docx")
     } else {
-        let writable=biff::scan(f)?.writable;
-        (crate::xlsx::render_xls(path,out)?, !writable,SHEET_COPY,"xlsx")
+        let mut formulas = Vec::<Vec<(u16,u16)>>::new();
+        let writable = biff::scan_with(f, |i,r,c| {
+            if formulas.len() <= i { formulas.resize_with(i+1, Vec::new); }
+            formulas[i].push((r,c));
+        })?.writable;
+        (crate::xlsx::render_xls(path,out,&formulas)?, !writable,SHEET_COPY,"xlsx")
     };
     meta["revision"]=json!(revision); meta["saveAsOnly"]=json!(copy); meta["saveAsExtension"]=json!(modern);
     if !meta["notes"].is_array() {meta["notes"]=json!([]);}

@@ -36,35 +36,61 @@ local function advanced_bar(s: any): Node
 	if s.launchMessage then table.insert(items, muted(s.launchMessage)) end
 	return ui.el("div", { key = "advanced", class = "op-edit-tools op-advanced" }, items)
 end
-local function edit_bar(s: any, part: any): Node
+local function edit_bar(s: any): Node
 	local items: { Node }, j, draft, dest = {}, s.journal, s.draft, s.destination
 	local is_word = s.meta ~= nil and s.meta.kind == "docx"; local ext = if is_word then ".docx" else ".xlsx"
-	if preview.conflict(s) then
+	local busy, rev = s.loading or s.saving, preview.revision(s)
+	local selected = s.paragraph ~= nil or (s.sel ~= nil and s.sel.kind == "cell")
+	local conflict = preview.conflict(s)
+	local function status(text: string)
+		table.insert(items, ui.el("span", { class = "op-edit-status", text = text }))
+	end
+	if conflict then
 		items = { ui.el("span", { class = "op-edit-status", text = "原文件版本已变更；保留了 " .. j.count .. " 项未保存修改，未套用。" }), btn("复制更改", "recover", "复制原版本的修改位置和输入值"), btn("修改 " .. j.count .. " 项 / 审阅", "review", "审阅原版本的未保存修改") }
 	elseif dest or draft then
-		local f, label = dest or draft.field, if dest then "另存为" else edit.address(draft.target)
+		local f, label = dest or draft.field, if dest then "另存为" else "编辑中 · " .. edit.address(draft.target)
 		table.insert(items, ui.el("span", { class = "op-edit-label", text = label }))
 		if f then
 			table.insert(items, ui.node(if f.multiline then "editor" else "input", { key = f.key, text = f.text, cursor = f.cursor, anchor = f.anchor, grow = 1, variant = "field", maxLines = if f.multiline then 6 else nil, aria = if dest then "新 " .. ext .. " 文件的完整路径" else label .. " 的原始输入", placeholder = if dest then "输入未使用的 " .. ext .. " 路径" elseif f.multiline then "输入段落文字" else "输入值" }))
 			if f.multiline then table.insert(items, muted("Enter 确定 · Shift+Enter 段内换行")) end
+			if not dest and not f.multiline then table.insert(items, muted("Enter 下移 · Tab 右移 · Esc 取消")) end
 			table.insert(items, btn(if dest then "写入新文件" else "确定", "apply", if dest then "另存为，不覆盖已有文件" else "确认输入（Enter）", s.saving))
 		else table.insert(items, ui.el("span", { class = "op-edit-status", text = "正在读取原始值…" })) end
 		table.insert(items, btn("取消", "cancel", "取消输入（Esc）", s.saving))
-	elseif not preview.revision(s) then table.insert(items, ui.el("span", { class = "op-edit-status", text = "只读" }))
 	else
-		local sel, busy = s.paragraph ~= nil or (s.sel ~= nil and s.sel.kind == "cell"), s.loading or s.saving
-		if j.count > 0 then table.insert(items, btn("修改 " .. j.count .. " 项 / 审阅", "review", "查看原值、新值，或放弃修改", busy))
-		elseif not s.paragraph then table.insert(items, ui.el("span", { class = "op-edit-status", text = if not is_word then "已打开 · 未修改" elseif part.word and next(part.word) then "双击段落编辑" else "本部分没有可编辑的段落" })) end
-		if s.saving then table.insert(items, muted("正在保存…")) end
-		if s.paragraph then table.insert(items, ui.el("span", { class = "op-edit-label", text = preview.word_label(s.part, s.paragraph) })) end
-		table.insert(items, btn("编辑", "begin-edit", if is_word then "编辑所选段落（F2 或双击）" else "编辑所选单元格（F2 或双击）；直接键入可替换", not sel or busy))
-		table.insert(items, btn("撤销", "undo", "撤销上次更改（Ctrl+Z）", #j.undo == 0 or busy))
-		table.insert(items, btn("重做", "redo", "重做更改（Ctrl+Y）", #j.redo == 0 or busy))
-		table.insert(items, btn(if s.meta.saveAsOnly then "保存为副本…" else "保存", "save-file", if s.meta.saveAsOnly then "写入新的现代格式文件，不覆盖旧格式原件" else "将更改写入当前文件（Ctrl+S）", j.count == 0 or busy))
-		table.insert(items, btn("另存为…", "save-as", "写入新 " .. ext .. " 文件（F12 或 Ctrl+Shift+S）", busy))
+		local reason = edit.selection_reason(s)
+		if j.count > 0 then status("有未保存草稿 · " .. j.count .. " 项") end
+		if reason then status("只读") end
+		if rev then table.insert(items, btn("编辑", "begin-edit", if is_word then "编辑所选段落（F2 或双击）" else "编辑所选单元格（F2 或双击）；直接键入可替换", busy or not selected or reason ~= nil)) end
+		if selected then table.insert(items, btn("复制", "copy-selection", "复制选中的文本（Ctrl+C）", busy)) end
+		if s.save_notice then status(s.save_notice) end
 	end
+	if rev and not conflict and not dest then
+		local history = if draft then draft.field else j
+		local locked = busy or history == nil
+		table.insert(items, btn("撤销", "undo", "撤销（Ctrl+Z）", locked or #history.undo == 0))
+		table.insert(items, btn("重做", "redo", "重做（Ctrl+Y）", locked or #history.redo == 0))
+		if j.count > 0 then table.insert(items, btn("修改 " .. j.count .. " 项 / 审阅", "review", "查看原值、新值，或放弃修改", locked)) end
+		local pending = j.count > 0 or (draft and draft.field and draft.field.text ~= draft.original)
+		table.insert(items, btn(if s.meta.saveAsOnly then "保存为副本…" else "保存", "save-file", if s.meta.saveAsOnly then "保存为新格式副本，不覆盖原件（Ctrl+S）" else "将更改写入当前文件（Ctrl+S）", locked or not pending))
+		table.insert(items, btn("另存为…", "save-as", "写入新 " .. ext .. " 文件（F12 或 Ctrl+Shift+S）", locked))
+	end
+	if s.saving then status("正在保存…") end
+	table.insert(items, toggle("编辑说明", "edit-help", "查看或收起本窗格的编辑范围和快捷键", s.edit_help == true))
 	if preview.can_open_editor(s) then table.insert(items, advanced_bar(s)) end
+	if s.edit_help then
+		local reason = edit.selection_reason(s)
+		if reason then table.insert(items, ui.el("div", { class = "op-edit-help", text = reason })) end
+		local scope = if is_word then "可修改正文、标题和表格里的普通段落。Enter 确认，Shift+Enter 在段内换行；页眉、域和修订内容只读。"
+			else "可修改已有范围内普通单元格的值。Enter 下移，Tab 右移，Shift 反向。行高列宽只影响当前窗格，不写回文件；公式不在窗格内重算。"
+		table.insert(items, ui.el("div", { key = "instructions", class = "op-edit-help", text = scope .. " 双击或 F2 编辑，Esc 取消。Ctrl+C 复制，Ctrl+Z / Ctrl+Y 撤销或重做。Ctrl+S 保存；Ctrl+Shift+S 或 F12 另存为新文件，不覆盖已有文件。" }))
+	end
 	return ui.el("div", { key = "edit", class = "op-edit-tools" }, items)
+end
+-- Both strips stay in the native dock event region; CSS places them on either
+-- side of the scrolling document without changing editor focus or reveal IDs.
+local function controls(children: { Node }): Node
+	return ui.node("col", { role = "office.controls" }, children)
 end
 local function dock(s: any, meta: any, part: any): Node
 	local c = s.dock_cache
@@ -96,7 +122,7 @@ local function dock(s: any, meta: any, part: any): Node
 	elseif part.grid then table.insert(children, toggle("十字高亮", "cross", "高亮选中单元格所在的行和列（h），开关会被记住", s.cross)) end
 	table.insert(children, seg("scale", "文档缩放", { btn("−", "zoom=-1", "缩小（-）", s.zoom <= model.ZOOMS[1]), ui.el("button", { key = "zoom", class = "op-btn op-zoom", text = tostring(s.zoom) .. "%", title = "恢复 100%（0）", actions = { click = "zoom=0" } }), btn("+", "zoom=1", "放大（+）", s.zoom >= model.ZOOMS[#model.ZOOMS]) }))
 	table.insert(children, btn("↻", "reload", if meta.kind == "docx" then "重新加载并恢复 100% 缩放（r）" else "重新加载（r）"))
-	local node = if meta.kind == "docx" then ui.node("row", { role = "office.word-tools" }, { edit_bar(s, part), ui.el("div", { key = "nav", class = "op-word-nav" }, children) }) else ui.col({ ui.row(children), edit_bar(s, part) })
+	local node = controls({ edit_bar(s), ui.el("div", { key = "nav", class = "op-nav", aria = "文档导航" }, children) })
 	if not s.draft and not s.destination then
 		s.dock_cache = { meta = meta, part = part, sheet = s.sheet, part_i = s.part, zoom = s.zoom, outline = s.outline, cross = s.cross, sel = s.sel, para = s.paragraph, j = s.journal, jver = s.jver, saving = s.saving, loading = s.loading, launching = s.launching, installFor = s.installFor, launchMsg = s.launchMessage, path = s.path, node = node }
 	end
@@ -133,8 +159,11 @@ function M.render(s: any): { [string]: Node }
 		local lines = {}; for line in string.gmatch(s.error or "未知错误", "[^\n]+") do table.insert(lines, ui.text({ ui.span(line) })) end
 		local card = ui.card({ ui.span("无法预览 " .. s.name, "error") }, { ui.lines(lines), muted("r 重试") }); card.p = card.p or {}; (card.p :: any).tone = "error"
 		local res: { [string]: Node } = { main = ui.col({ ui.el("div", { class = "op-wait" }, { card }) }) }
-		if s.journal.count > 0 then res.dock = ui.col({ btn("修改 " .. s.journal.count .. " 项 / 审阅", "review", "查看保留的修改") }); if s.review then res.layer = review_layer(s, s.review) end
-		elseif preview.can_open_editor(s) then res.dock = ui.col({ advanced_bar(s) }) end; return res
+		if s.journal.count > 0 then
+			res.dock = controls({ ui.el("div", { class = "op-edit-tools" }, { btn("修改 " .. s.journal.count .. " 项 / 审阅", "review", "查看保留的修改") }) })
+			if s.review then res.layer = review_layer(s, s.review) end
+		elseif preview.can_open_editor(s) then res.dock = controls({ advanced_bar(s) }) end
+		return res
 	end
 	return { main = ui.col({ ui.el("div", { class = "op-wait" }, { ui.node("spinner", { style = "dots", label = { ui.span("正在解析 " .. s.name .. "…") } }), muted(s.path) }) }) }
 end

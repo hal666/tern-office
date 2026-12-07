@@ -127,17 +127,35 @@ local function history(s: any, redo: boolean): boolean
 	preview.repaint(s, step.change); return true
 end
 
+local function selected_cell(s: any): any?
+	local ix, sel = s.visible and s.visible.grid, s.sel
+	return if ix and sel and sel.kind == "cell" then grid.cell(ix, sel.r, sel.c) else nil
+end
+function M.target_reason(s: any, paragraph: any?, cell: any?): string?
+	if not preview.revision(s) then
+		return (s.meta and s.meta.readonlyReason) or "此文件仅支持预览；宏文件和模板不能在窗格内修改。"
+	end
+	if paragraph then return paragraph.reason end
+	local sheet = s.meta.sheets and s.meta.sheets[s.sheet]
+	return (sheet and sheet.readonlyReason) or (cell and cell.node.p.readonlyReason)
+end
+function M.selection_reason(s: any): string? return M.target_reason(s, s.paragraph, selected_cell(s)) end
+function M.can_edit_selection(s: any): boolean
+	return preview.editable_revision(s) ~= nil and (s.paragraph ~= nil or (s.sel ~= nil and s.sel.kind == "cell")) and M.selection_reason(s) == nil
+end
+
 local handle_key: (any, Key, BlockCx) -> boolean
 local function begin_edit(s: any, cx: BlockCx, seed: string?, clear: boolean?): boolean
 	local rev = preview.editable_revision(s); if not rev then return false end
+	local cell = selected_cell(s)
+	if M.target_reason(s, s.paragraph, cell) then return true end
 	local target: any
 	if s.paragraph then target = { paragraph = s.paragraph.offset, label = preview.word_label(s.part, s.paragraph) }
 	else
-		local ix, sel = s.visible and s.visible.grid, s.sel
-		local cell = if ix and sel and sel.kind == "cell" then grid.cell(ix, sel.r, sel.c) else nil
 		if not cell or (seed and not input_text({ multiline = false }, seed, cx)) then return false end
 		target = { sheet = s.meta.sheets[s.sheet].name, row = cell.r, col = cell.c }
 	end
+	s.save_notice, s.dock_cache = nil, nil
 	local d: any = { target = target, seed = seed, queue = {} }; s.draft = d
 	local function open_field(raw: string)
 		local pend = s.journal.entries[preview.entry_key(target)]
@@ -172,10 +190,16 @@ local function save_file(s: any, cx: BlockCx, dest: string?): boolean
 		s.saving = false
 		if reply then
 			if dest then s.path, s.name = dest, model.basename(dest) end
+			local notice = if dest then "已另存为：" .. dest else "已写入原件：" .. s.name
+			if s.meta.hasFormulas then
+				notice ..= if dest and s.ext == "xls" then "；此副本保留公式的已保存值，不包含公式。"
+					else "；公式不会在本窗格重算，请用 Excel 或 WPS 打开后计算。"
+			end
+			s.save_notice = notice
 			s.journal, s.destination, s.review, s.jver = preview.journal(nil), nil, nil, s.jver + 1
 			s.phase, s.meta, s.paragraph, s.visible, s.previous = "render", nil, nil, nil, nil
 			if s.layout then s.layout.source = nil end; table.clear(s.blobs); table.clear(s.word_cache)
-			cx:toast("success", "已保存 " .. s.name); preview.render(s, cx)
+			cx:toast("success", notice); preview.render(s, cx)
 		else cx:toast("error", "保存失败，更改已保留", rerr) end
 		cx:render()
 	end)
@@ -233,7 +257,11 @@ handle_key = function(s: any, k: Key, cx: BlockCx): boolean local h = edit_key(s
 
 local function action(s: any, ev: UiEvent, cx: BlockCx): boolean
 	local act = ev.act
-	if act == "undo" or act == "redo" then if M.finish(s, cx) then history(s, act == "redo") end
+	if act == "undo" or act == "redo" then
+		if s.draft then
+			if s.draft.field then field_history(s.draft.field, act == "redo") end
+		else history(s, act == "redo") end
+	elseif act == "copy-selection" then preview.copy_selection(s, cx)
 	elseif act == "save-file" then save_file(s, cx, nil)
 	elseif act == "save-as" then save_as(s, cx)
 	elseif act == "begin-edit" then if not s.draft then begin_edit(s, cx, nil) end
@@ -249,12 +277,10 @@ local function action(s: any, ev: UiEvent, cx: BlockCx): boolean
 			s.review = { items = items, page = 1, confirming = false }
 		end
 	elseif act == "word-select" or act == "word-edit" then
-		local ix, id, pre = s.visible and s.visible.word, ev.id, "main." .. s.node_key .. "."
-		if not ix or not id or not preview.editable_revision(s) or string.sub(id, 1, #pre) ~= pre then return true end
-		local off = string.match(id, "%.wp(%d+)$") or string.match(id, "%.wp(%d+)%.")
-		local p = off and ix[tonumber(off) :: number]
+		local p = preview.word_hit(s, ev.id)
 		if not p or (s.draft and p == s.paragraph) or not M.finish(s, cx) then return true end
-		preview.word_mark(s.paragraph, p); s.paragraph = p; if act == "word-edit" then begin_edit(s, cx, nil) end
+		preview.word_mark(s.paragraph, p); s.paragraph = p
+		if act == "word-edit" then begin_edit(s, cx, nil) end
 	elseif act == "c" or act == "edit-cell" then
 		local id, pre = ev.id, "main." .. s.node_key .. "."
 		if not s.visible or not s.visible.grid or not id or string.sub(id, 1, #pre) ~= pre then return true end
@@ -290,6 +316,7 @@ function M.event(s: any, ev: UiEvent, cx: BlockCx): boolean
 		return true
 	end
 	if kind == "action" then
+		if ev.act == "edit-help" then s.edit_help = not s.edit_help; s.dock_cache = nil; return true end
 		if ev.act == "cancel" then s.draft, s.destination = nil, nil; return true
 		elseif ev.act == "apply" then if s.destination then save_file(s, cx, s.destination.text) else M.finish(s, cx) end; return true end
 	end

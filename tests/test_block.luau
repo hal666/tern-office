@@ -98,7 +98,7 @@ do
 
 	local v = def.view(st, cx)
 	local root = v.main.c[1]
-	eq(root.p.key, "s1-part-0", "part keyed by sheet and file")
+	local first_part_id = root.p.key
 	eq(root.p.class, "opv opd", "root class kept")
 	local img = find(root, function(n)
 		return n.k == "image"
@@ -116,7 +116,7 @@ do
 	eq(st.part, 2, "second part")
 	eq(def.key(st, { name = "]", text = "]" }, cx), false, "no part past the last")
 	eq(#env.blobs, 1, "known picture not sent again")
-	eq(def.view(st, cx).main.c[1].p.key, "s1-part-1", "second part shown")
+	assert(def.view(st, cx).main.c[1].p.key ~= first_part_id, "click targets cannot carry over to a different part")
 
 	def.key(st, { name = "=", text = "+", shift = true }, cx)
 	eq(st.zoom, 110, "+ zooms in")
@@ -272,7 +272,7 @@ do
 	assert(string.find(text(def.view(st, cx)), "行 201–400 / 共 3 部分", 1, true), "row pager")
 	def.key(st, { name = "g", text = "G", shift = true }, cx)
 	eq(st.part, 3, "G goes to the last part")
-	def.event(st, { ev = "select", id = "dock.0.tabs", item = "3" }, cx)
+	def.event(st, { ev = "select", id = "dock.nav.tabs", item = "3" }, cx)
 	eq(st.sheet, 3, "tab click switches sheet")
 	eq(st.part, 1, "new sheet starts at its first part")
 	def.key(st, { name = "tab", shift = true }, cx)

@@ -1,5 +1,6 @@
 //! Worksheet XML, streamed with quick-xml into a compact row-major model (sheets can be 100+ MB).
 
+use super::eligibility::{Ranges, Reason, EDIT_XML_LIMIT, INVALID, PROTECTED, SPECIAL_SHEET, TOO_BIG};
 use super::numfmt;
 use super::strings::{self, Run};
 use super::styles::ColorCtx;
@@ -37,6 +38,7 @@ pub struct Cell {
     pub col: u16,
     pub xf: u16,
     pub val: Val,
+    pub(super) reason: Reason,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -50,6 +52,8 @@ pub struct Row {
     pub hidden: bool,
     /// Row style when `customFormat` is set.
     pub xf: u16,
+    /// Inclusive zero-based columns allowed for absent cells by row/@spans.
+    pub(super) gap_cols: (u16, u16),
 }
 
 #[derive(Clone, Debug)]
@@ -70,6 +74,12 @@ pub struct Merge {
     pub c0: u32,
     pub r1: u32,
     pub c1: u32,
+}
+
+impl Merge {
+    pub(super) fn contains(self, row: u32, col: u32) -> bool {
+        (self.r0..=self.r1).contains(&row) && (self.c0..=self.c1).contains(&col)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -98,9 +108,27 @@ pub struct Sheet {
     pub over_cols: u32,
     pub has_cf: bool,
     pub drawing_rid: Option<String>,
+    pub(super) readonly: Option<&'static str>,
+    pub(super) has_formulas: bool,
+    pub(super) legacy: bool,
+    pub(super) ranges: Ranges,
+    dimension: Option<Merge>,
+    used: Option<Merge>,
 }
 
 impl Sheet {
+    fn restrict(&mut self, r: Merge, why: Reason) {
+        if self.readonly.is_none() { self.ranges.add(r, why); }
+    }
+
+    pub(super) fn gap_reason(&self, row: Option<&Row>, col: u32) -> Reason {
+        if self.legacy { return Reason::LegacyGap; }
+        if row.is_some_and(|r| {
+            (r.gap_cols.0..=r.gap_cols.1).contains(&(col as u16))
+                && self.dimension.or(self.used).is_some_and(|d| d.contains(r.r, col))
+        }) { Reason::None } else { Reason::Gap }
+    }
+
     pub fn cells_of(&self, row: &Row) -> &[Cell] {
         &self.cells[row.start as usize..row.end as usize]
     }
@@ -147,10 +175,12 @@ pub fn col_letters(mut i: u32) -> String {
 
 /// `B4` → (row 4, col 1).
 pub fn parse_ref(b: &[u8]) -> Option<(u32, u32)> {
-    let split = b.iter().position(|c| c.is_ascii_digit())?;
+    let b = b.strip_prefix(b"$").unwrap_or(b);
+    let split = b.iter().position(|c| !c.is_ascii_alphabetic())?;
     let col = col_index(&b[..split])?;
-    let row: u32 = std::str::from_utf8(&b[split..]).ok()?.parse().ok()?;
-    if row == 0 {
+    let digits = b[split..].strip_prefix(b"$").unwrap_or(&b[split..]);
+    let row: u32 = std::str::from_utf8(digits).ok()?.parse().ok()?;
+    if !digits.iter().all(u8::is_ascii_digit) || digits.starts_with(b"0") || row == 0 || row > 1_048_576 || col >= 16_384 {
         return None;
     }
     Some((row, col))
@@ -161,6 +191,11 @@ fn parse_range(s: &str) -> Option<Merge> {
     let (r0, c0) = parse_ref(a.trim().as_bytes())?;
     let (r1, c1) = parse_ref(b.trim().as_bytes())?;
     Some(Merge { r0: r0.min(r1), c0: c0.min(c1), r1: r0.max(r1), c1: c0.max(c1) })
+}
+
+fn range_attr(e: &BytesStart, attr: &[u8]) -> Option<Merge> {
+    e.attributes().flatten().find(|a| a.key.as_ref() == attr)
+        .and_then(|a| a.unescape_value().ok().and_then(|s| parse_range(&s)))
 }
 
 fn pnum<T: std::str::FromStr>(b: &[u8]) -> Option<T> {
@@ -219,6 +254,9 @@ struct CellSt {
     t: T,
     formula: bool,
     inline: Option<strings::Si>,
+    reason: Reason,
+    value_child: bool,
+    shared_without_ref: bool,
 }
 
 struct RowSt {
@@ -241,6 +279,8 @@ struct Parser<'c, 'r> {
     v: String,
     f: String,
     seen_view: bool,
+    validation: bool,
+    got_sqref: bool,
 }
 
 /// Parses worksheet XML.
@@ -259,8 +299,14 @@ pub fn parse(bytes: &[u8], ctx: &ColorCtx, rels: &Rels, date1904: bool) -> Sheet
         v: String::new(),
         f: String::new(),
         seen_view: false,
+        validation: false,
+        got_sqref: false,
     };
     let mut r = Reader::from_reader(bytes);
+    if bytes.len() > EDIT_XML_LIMIT { p.sh.readonly = Some(TOO_BIG); }
+    if rels.values().any(|r| !r.external && ["/pivotTable", "/queryTable", "/table"].iter().any(|s| r.kind.ends_with(s))) {
+        p.sh.readonly = Some(SPECIAL_SHEET);
+    }
     loop {
         match r.read_event() {
             Ok(Event::Start(e)) => p.start(&mut r, &e, false),
@@ -277,24 +323,60 @@ pub fn parse(bytes: &[u8], ctx: &ColorCtx, rels: &Rels, date1904: bool) -> Sheet
                         Ok(s) => p.f.push_str(&s),
                         Err(_) => p.f.push_str(&String::from_utf8_lossy(&t)),
                     }
+                } else if !p.in_f && p.cell.is_some() && !t.iter().all(u8::is_ascii_whitespace) {
+                    p.cell.as_mut().unwrap().reason = Reason::Special;
                 }
             }
             Ok(Event::CData(t)) => {
                 if p.in_v {
                     p.v.push_str(&String::from_utf8_lossy(&t));
+                } else if p.in_f && p.f.len() < 4096 {
+                    p.f.push_str(&String::from_utf8_lossy(&t));
                 }
             }
-            Ok(Event::Eof) | Err(_) => break,
+            Ok(Event::Comment(_) | Event::PI(_)) if p.cell.is_some() => p.cell.as_mut().unwrap().reason = Reason::Special,
+            Ok(Event::Eof) => break,
+            Err(_) => { p.sh.readonly = Some(INVALID); break; }
             _ => {}
         }
     }
     p.finish_row();
+    p.sh.ranges.finish();
     p.sh
 }
 
 impl Parser<'_, '_> {
+    fn validation_refs(&mut self, s: &str) {
+        self.got_sqref = true;
+        if self.sh.readonly.is_some() { return; }
+        for addr in s.split_ascii_whitespace() {
+            match parse_range(addr) {
+                Some(m) => self.sh.ranges.add(m, Reason::Validation),
+                None => self.sh.readonly = Some(INVALID),
+            }
+        }
+    }
+
     fn start(&mut self, r: &mut Reader<&[u8]>, e: &BytesStart, empty: bool) {
         match e.local_name().as_ref() {
+            b"dimension" => {
+                self.sh.dimension = range_attr(e, b"ref");
+                if self.sh.dimension.is_none() { self.sh.readonly = Some(INVALID); }
+            }
+            b"sheetProtection" | b"protectedRanges" => self.sh.readonly = Some(PROTECTED),
+            b"AlternateContent" | b"tableParts" | b"pivotTableParts" | b"dynamicArrayProperties" | b"scenarios" =>
+                self.sh.readonly = Some(SPECIAL_SHEET),
+            b"dataValidation" => {
+                self.validation = !empty;
+                self.got_sqref = false;
+                for a in e.attributes().flatten().filter(|a| a.key.as_ref() == b"sqref") {
+                    if let Ok(s) = a.unescape_value() { self.validation_refs(&s); }
+                }
+                if empty && !self.got_sqref { self.sh.readonly = Some(INVALID); }
+            }
+            b"sqref" if self.validation && !empty => {
+                if let Ok(s) = r.read_text(e.name()) { self.validation_refs(&s); }
+            }
             b"row" => {
                 self.finish_row();
                 let mut row = Row {
@@ -304,24 +386,33 @@ impl Parser<'_, '_> {
                     ht: 0.0,
                     hidden: false,
                     xf: NO_XF,
+                    gap_cols: (0, u16::MAX),
                 };
                 let mut custom_fmt = false;
                 let mut s = NO_XF;
+                let mut row_addr = false;
                 for a in e.attributes().with_checks(false).flatten() {
                     let v = a.value.as_ref();
                     match a.key.local_name().as_ref() {
                         b"r" => {
                             if let Some(n) = pnum(v) {
                                 row.r = n;
+                                row_addr = n > self.last_row && n <= 1_048_576;
                             }
                         }
                         b"ht" => row.ht = pnum(v).unwrap_or(0.0),
+                        b"spans" => {
+                            row.gap_cols = std::str::from_utf8(v).ok().and_then(|s| s.split_once(':'))
+                                .and_then(|(a,b)| Some((a.parse::<u16>().ok()?.checked_sub(1)?, b.parse::<u16>().ok()?.checked_sub(1)?)))
+                                .unwrap_or((1, 0));
+                        }
                         b"hidden" => row.hidden = truthy(v),
                         b"s" => s = pnum::<u32>(v).map(|n| n.min(NO_XF as u32 - 1) as u16).unwrap_or(NO_XF),
                         b"customFormat" => custom_fmt = truthy(v),
                         _ => {}
                     }
                 }
+                if !row_addr { self.sh.readonly = Some(INVALID); }
                 if custom_fmt {
                     row.xf = s;
                 }
@@ -333,12 +424,15 @@ impl Parser<'_, '_> {
                 }
             }
             b"c" => {
-                let mut c = CellSt { col: self.next_col, xf: 0, t: T::N, formula: false, inline: None };
+                let mut c = CellSt { col: self.next_col, xf: 0, t: T::N, formula: false, inline: None,
+                    reason: Reason::None, value_child: false, shared_without_ref: false };
+                let mut cell_addr = false;
                 for a in e.attributes().with_checks(false).flatten() {
                     let v = a.value.as_ref();
-                    match a.key.local_name().as_ref() {
+                    match a.key.as_ref() {
                         b"r" => {
-                            if let Some((_, col)) = parse_ref(v) {
+                            if let Some((row, col)) = parse_ref(v) {
+                                cell_addr = row == self.last_row && col >= self.next_col;
                                 c.col = col;
                             }
                         }
@@ -351,11 +445,17 @@ impl Parser<'_, '_> {
                                 b"e" => T::E,
                                 b"d" => T::D,
                                 b"inlineStr" => T::Inline,
-                                _ => T::N,
+                                b"n" => T::N,
+                                _ => { c.reason = Reason::Special; T::N }
                             }
                         }
-                        _ => {}
+                        b"xmlns" => {}
+                        k if k.starts_with(b"xmlns:") => {}
+                        _ => c.reason = Reason::Special,
                     }
+                }
+                if !cell_addr {
+                    self.sh.restrict(Merge { r0: self.last_row, r1: self.last_row, c0: 0, c1: MAX_COLS - 1 }, Reason::Special);
                 }
                 self.next_col = c.col + 1;
                 self.v.clear();
@@ -365,16 +465,45 @@ impl Parser<'_, '_> {
                     self.finish_cell();
                 }
             }
-            b"v" if self.cell.is_some() => self.in_v = !empty,
+            b"v" if self.cell.is_some() => {
+                let c = self.cell.as_mut().unwrap();
+                if c.value_child || c.t == T::Inline || strings::has_attrs(e) { c.reason = Reason::Special; }
+                c.value_child = true;
+                self.in_v = !empty;
+            }
             b"f" => {
                 if let Some(c) = &mut self.cell {
                     c.formula = true;
+                    self.sh.has_formulas = true;
+                    let mut kind = None;
+                    let mut has_ref = false;
+                    for a in e.attributes().flatten() {
+                        match a.key.as_ref() {
+                            b"ref" => {
+                                has_ref = true;
+                                match a.unescape_value().ok().and_then(|s| parse_range(&s)) {
+                                    Some(m) => self.sh.restrict(m, Reason::Formula),
+                                    None => self.sh.readonly = Some(INVALID),
+                                }
+                            }
+                            b"t" => kind = Some(a.value),
+                            _ => {}
+                        }
+                    }
+                    if !has_ref && matches!(kind.as_deref(), Some(b"array" | b"dataTable")) {
+                        self.sh.readonly = Reason::Formula.text();
+                    }
+                    c.shared_without_ref = !has_ref && kind.as_deref() == Some(b"shared");
                     self.in_f = !empty;
                 }
             }
-            b"is" if self.cell.is_some() && !empty => {
-                let si = strings::read_si(r, self.ctx, b"is");
-                if let Some(c) = &mut self.cell {
+            b"is" if self.cell.is_some() => {
+                let c = self.cell.as_mut().unwrap();
+                if c.value_child || c.t != T::Inline || strings::has_attrs(e) { c.reason = Reason::Special; }
+                c.value_child = true;
+                if !empty {
+                    let si = strings::read_si(r, self.ctx, b"is");
+                    if si.reason != Reason::None { c.reason = si.reason; }
                     c.inline = Some(si);
                 }
             }
@@ -435,16 +564,12 @@ impl Parser<'_, '_> {
                     self.sh.cols.push(d);
                 }
             }
-            b"mergeCell" if self.sh.merges.len() < 200_000 => {
-                for a in e.attributes().with_checks(false).flatten() {
-                    if a.key.local_name().as_ref() == b"ref" {
-                        if let Some(m) = std::str::from_utf8(a.value.as_ref()).ok().and_then(parse_range) {
-                            if m.r0 != m.r1 || m.c0 != m.c1 {
-                                self.sh.merges.push(m);
-                            }
-                        }
-                    }
-                }
+            b"mergeCell" => {
+                if let Some(m) = range_attr(e, b"ref") {
+                    if self.sh.merges.len() < 200_000 {
+                        self.sh.merges.push(m);
+                    } else { self.sh.restrict(m, Reason::Merge); }
+                } else { self.sh.readonly = Some(INVALID); }
             }
             b"conditionalFormatting" => self.sh.has_cf = true,
             b"drawing" => {
@@ -464,6 +589,8 @@ impl Parser<'_, '_> {
                         _ => {}
                     }
                 }
+                if let Some(m) = range { self.sh.restrict(m, Reason::Link); }
+                else { self.sh.readonly = Some(INVALID); }
                 if let (Some(range), Some(rid)) = (range, rid) {
                     if let Some(rel) = self.rels.get(&rid) {
                         if rel.external && self.sh.links.len() < 100_000 {
@@ -472,6 +599,7 @@ impl Parser<'_, '_> {
                     }
                 }
             }
+            _ if self.cell.is_some() => self.cell.as_mut().unwrap().reason = Reason::Special,
             _ => {}
         }
     }
@@ -480,6 +608,10 @@ impl Parser<'_, '_> {
         match name {
             b"v" => self.in_v = false,
             b"f" => self.in_f = false,
+            b"dataValidation" => {
+                if !self.got_sqref { self.sh.readonly = Some(INVALID); }
+                self.validation = false;
+            }
             b"c" => self.finish_cell(),
             b"row" => self.finish_row(),
             _ => {}
@@ -492,6 +624,12 @@ impl Parser<'_, '_> {
         let Some(c) = self.cell.take() else { return };
         let Some(row) = &self.row else { return };
         let r = row.row.r;
+        if c.shared_without_ref && !self.f.is_empty() { self.sh.readonly = Reason::Formula.text(); }
+        if self.sh.dimension.is_none() {
+            let bounds = self.sh.used.get_or_insert(Merge { r0:r, r1:r, c0:c.col, c1:c.col });
+            bounds.r0 = bounds.r0.min(r); bounds.r1 = bounds.r1.max(r);
+            bounds.c0 = bounds.c0.min(c.col); bounds.c1 = bounds.c1.max(c.col);
+        }
         if r > MAX_ROWS || c.col >= MAX_COLS {
             if c.inline.is_some() || !self.v.trim().is_empty() || c.formula {
                 if r > MAX_ROWS {
@@ -503,11 +641,23 @@ impl Parser<'_, '_> {
             }
             return;
         }
+        let gap_cols = row.row.gap_cols;
+        let raw_ok = self.v.is_empty() || self.v.trim().len() == self.v.len();
         let val = match self.make_val(&c) {
             Val::Empty if c.formula => Val::UncachedFormula,
             val => val,
         };
-        if c.xf == 0 && val == Val::Empty {
+        let reason = if c.formula { Reason::Formula } else if c.reason != Reason::None { c.reason } else {
+            match c.t {
+                T::B => Reason::Bool, T::D => Reason::Date, T::E => Reason::Error, T::Str => Reason::Special,
+                T::N if !raw_ok || !matches!(val, Val::Empty | Val::Num(_)) => Reason::Special,
+                T::S if !raw_ok || !matches!(val, Val::Shared(_)) => Reason::Special,
+                _ => Reason::None,
+            }
+        };
+        if c.xf == 0 && val == Val::Empty && reason == Reason::None
+            && (gap_cols.0..=gap_cols.1).contains(&(c.col as u16))
+            && self.sh.dimension.is_none_or(|d| d.contains(r, c.col)) {
             return;
         }
         let col = c.col as u16;
@@ -516,7 +666,7 @@ impl Parser<'_, '_> {
                 row.unsorted = true;
             }
         }
-        self.sh.cells.push(Cell { col, xf: c.xf, val });
+        self.sh.cells.push(Cell { col, xf: c.xf, val, reason });
     }
 
     fn make_val(&mut self, c: &CellSt) -> Val {
@@ -600,10 +750,8 @@ impl Parser<'_, '_> {
             self.sh.cells.truncate(start);
             return;
         }
-        let has_attrs = st.row.ht > 0.0 || st.row.hidden || st.row.xf != NO_XF;
-        if st.row.end > st.row.start || has_attrs {
-            self.sh.rows.push(st.row);
-        }
+        // Even an explicit empty <row/> can accept values inside the used extent.
+        self.sh.rows.push(st.row);
     }
 }
 

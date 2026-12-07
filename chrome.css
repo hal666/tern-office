@@ -6,11 +6,19 @@
 [data-surface='plugin.tern-office.doc'] .op-zoom { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
 [data-surface='plugin.tern-office.doc'] .op-pos { color: var(--t3); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 [data-surface='plugin.tern-office.doc'] .op-wait { display: flex; flex-direction: column; gap: 8px; padding: 24px; }
-.tv-cover:has(> .sf-main[data-surface='plugin.tern-office.doc'][data-role='office.outline']) { display: grid; grid-template-columns: clamp(136px, 24%, 288px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
-.sf-main[data-surface='plugin.tern-office.doc'][data-role='office.outline'] + .sf-dock { grid-row: 2; grid-column: 1 / 3; }
-.sf-main[data-surface='plugin.tern-office.doc'][data-role='office.outline'] { grid-row: 1; grid-column: 2; min-width: 0; min-height: 0; overflow: auto; overflow-y: scroll; scrollbar-width: thin; scrollbar-color: var(--t3) var(--l1); scroll-padding-top: 12px; }
+.tv-cover:has(> .sf-dock[data-role='office.controls']) { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+.sf-dock[data-role='office.controls'] { display: contents; }
+.sf-dock[data-role='office.controls'] > .op-edit-tools, .sf-dock[data-role='office.controls'] > .op-nav { grid-column: 1 / -1; min-width: 0; padding: 5px 12px; background: var(--panel); }
+.sf-dock[data-role='office.controls'] > .op-edit-tools { grid-row: 1; border-bottom: 1px solid var(--l2); }
+.sf-dock[data-role='office.controls'] > .op-nav { grid-row: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; border-top: 1px solid var(--l2); }
+.sf-main[data-surface='plugin.tern-office.doc'] { grid-row: 2; grid-column: -2 / -1; min-width: 0; min-height: 0; }
+.tv-cover:has(> .sf-layer[data-role='office.outline-nav']) { grid-template-columns: clamp(136px, 24%, 288px) minmax(0, 1fr); }
+/* Tern overlays the thumb on the document, which still has white cells/pages in dark mode. */
+.sf-main[data-surface='plugin.tern-office.doc'], .sf-main[data-surface='plugin.tern-office.doc'] > .opv { scrollbar-width: auto; scrollbar-color: light-dark(var(--t2), #79828c) var(--card); }
+[data-surface='plugin.tern-office.doc'] :is(.op-ol, .op-review-value) { scrollbar-width: auto; scrollbar-color: var(--t2) var(--card); }
+.sf-main[data-surface='plugin.tern-office.doc'][data-role='office.outline'] { overflow: auto; overflow-y: scroll; scroll-padding-top: 12px; }
 .sf-main[data-surface='plugin.tern-office.doc'][data-role='office.outline'] > .opd { flex: 1 0 auto; min-width: 0; min-height: 100%; overflow: visible; }
-.sf-layer[data-surface='plugin.tern-office.doc'][data-role='office.outline-nav'] { position: relative; inset: auto; grid-row: 1; grid-column: 1; min-width: 0; min-height: 0; }
+.sf-layer[data-surface='plugin.tern-office.doc'][data-role='office.outline-nav'] { position: relative; inset: auto; grid-row: 2; grid-column: 1; min-width: 0; min-height: 0; }
 [data-surface='plugin.tern-office.doc'] .op-ol { position: absolute; inset: 0; pointer-events: auto; box-sizing: border-box; overflow: auto; overscroll-behavior: contain; padding: 10px 8px; border-right: 1px solid var(--l2); background: var(--panel); font: 13px/1.4 var(--sans); }
 [data-surface='plugin.tern-office.doc'] .op-ol-title { padding: 4px 10px 10px; border-bottom: 1px solid var(--l2); margin-bottom: 6px; font-weight: 600; color: var(--t1); }
 [data-surface='plugin.tern-office.doc'] .op-ol-empty { padding: 8px 10px; color: var(--t2); }
@@ -19,27 +27,24 @@
 [data-surface='plugin.tern-office.doc'] .op-l1 { margin-top: 6px; font-weight: 600; color: var(--t1); }
 [data-surface='plugin.tern-office.doc'] .op-oi.on { border-left-color: var(--accent); background: var(--l1); color: var(--accent); }
 [data-surface='plugin.tern-office.doc'] .op-l2 { padding-left: 20px; } [data-surface='plugin.tern-office.doc'] .op-l3 { padding-left: 32px; } [data-surface='plugin.tern-office.doc'] .op-l4 { padding-left: 44px; } [data-surface='plugin.tern-office.doc'] .op-l5 { padding-left: 56px; } [data-surface='plugin.tern-office.doc'] .op-l6 { padding-left: 68px; }
-.sf-dock[data-surface='plugin.tern-office.doc'][data-role='office.word-tools'] { display: flex; flex-flow: row wrap; align-items: center; gap: 6px 16px; padding: 6px 12px; background: var(--panel); border-top: 1px solid var(--l2); }
-[data-surface='plugin.tern-office.doc'] .op-word-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; margin-left: auto; max-width: 100%; gap: 6px; }
 [data-surface='plugin.tern-office.doc'] .op-edit-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 3px 0; }
 [data-surface='plugin.tern-office.doc'] .op-edit-tools > .op-advanced { display: contents; }
 [data-surface='plugin.tern-office.doc'] .op-advanced .op-btn { padding: 3px 10px; background: var(--l1); color: var(--t1); }
 [data-surface='plugin.tern-office.doc'] .op-advanced .op-btn:first-child { color: var(--accent); }
 [data-surface='plugin.tern-office.doc'] .op-segment { display: flex; flex: 0 0 auto; align-items: center; padding: 1px; border: 1px solid var(--l2); border-radius: 7px; background: var(--l1); }
-.sf-dock[data-role='office.word-tools'] .op-btn, [data-surface='plugin.tern-office.doc'] .op-segment .op-btn { box-sizing: border-box; min-height: 28px; padding: 3px 8px; border: 0; border-radius: 5px; box-shadow: none; background: transparent; font: 13px/20px var(--sans); color: var(--t1); }
+.sf-dock[data-role='office.controls'] .op-btn { box-sizing: border-box; min-height: 28px; padding: 3px 8px; border: 0; border-radius: 5px; box-shadow: none; background: transparent; font: 13px/20px var(--sans); color: var(--t1); }
 [data-surface='plugin.tern-office.doc'] .op-segment .op-btn { min-width: 28px; padding: 2px 6px; font-weight: 600; }
 [data-surface='plugin.tern-office.doc'] .op-segment .op-zoom { min-width: 48px; font-variant-numeric: tabular-nums; }
 [data-surface='plugin.tern-office.doc'] .op-segment .op-pos { padding: 0 4px; color: var(--t2); }
-.sf-dock[data-role='office.word-tools'] .op-edit-tools { min-width: 0; max-width: 100%; padding: 0; gap: 4px; }
-.sf-dock[data-role='office.word-tools'] .op-edit-status, .sf-dock[data-role='office.word-tools'] .op-edit-label { margin-right: 6px; }
-.sf-dock[data-role='office.word-tools'] .op-edit-tools > .op-advanced { display: flex; padding-left: 8px; border-left: 1px solid var(--l2); }
-.sf-dock[data-role='office.word-tools'] .op-advanced .op-btn:first-child:not(.off), .sf-dock[data-role='office.word-tools'] .op-btn.on { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); color: var(--accent); font-weight: 600; }
+.sf-dock[data-role='office.controls'] .op-btn.on, .sf-dock[data-role='office.controls'] .op-advanced .op-btn:first-child:not(.off) { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); color: var(--accent); font-weight: 600; }
 .sf-dock[data-surface='plugin.tern-office.doc'] .op-btn:not(.off):hover { background: var(--l2); color: var(--t1); }
 .sf-dock[data-surface='plugin.tern-office.doc'] .op-btn:not(.off):active { background: color-mix(in srgb, var(--accent) 20%, var(--panel)); }
 .sf-dock[data-surface='plugin.tern-office.doc'] .op-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .sf-dock[data-surface='plugin.tern-office.doc'] .op-btn.off { background: transparent; color: var(--t3); opacity: 1; }
 [data-surface='plugin.tern-office.doc'] .op-edit-tools .sf-input, [data-surface='plugin.tern-office.doc'] .op-edit-tools .sf-editor { flex: 1 1 14em; min-width: 6em; }
 [data-surface='plugin.tern-office.doc'] .op-edit-status, [data-surface='plugin.tern-office.doc'] .op-edit-label { font-size: 12px; color: var(--t2); }
+[data-surface='plugin.tern-office.doc'] .op-edit-status { max-width: 100%; overflow-wrap: anywhere; }
+[data-surface='plugin.tern-office.doc'] .op-edit-help { flex: 1 0 100%; box-sizing: border-box; padding: 6px 8px; border-left: 2px solid var(--accent); font: 13px/1.5 var(--sans); color: var(--t2); }
 [data-surface='plugin.tern-office.doc'] .op-dirty-value { border-bottom: 2px dotted #217346; min-width: 6px; white-space: pre; }
 [data-surface='plugin.tern-office.doc'] .op-word-selected { outline: 2px solid var(--accent); outline-offset: 1px; }
 [data-surface='plugin.tern-office.doc'] .op-word-value { border-bottom: 2px dotted var(--accent); white-space: pre-wrap; overflow-wrap: anywhere; }

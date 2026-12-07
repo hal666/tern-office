@@ -6,6 +6,7 @@
 //! Parts are serialized straight to JSON (the node shape `{k, p, c}`): a sheet can have millions of
 //! cells and building a `Node` tree for each would dominate the render time.
 
+use super::eligibility::Reason;
 use super::numfmt::Format;
 use super::sheet::{col_letters, Cell, Merge, Sheet, Val, MAX_COLS, MAX_ROWS, NO_XF};
 use super::strings::{Run, Strings};
@@ -485,7 +486,8 @@ impl Plan {
                 let _ = write!(o, " h{hn}");
             }
             let _ = write!(o, r#"","key":"r{row_no}","actions":{{"click":"c"}},"text":"{row_no}"}}}}"#);
-            let cells: &[Cell] = if meta == NONE { &[] } else { sh.cells_of(&sh.rows[meta as usize]) };
+            let row = (meta != NONE).then(|| &sh.rows[meta as usize]);
+            let cells: &[Cell] = row.map_or(&[], |r| sh.cells_of(r));
             let is_fz = self.frozen > 0 && vi + 1 == self.frozen;
             let mut ci = 0;
             while ci < nv {
@@ -640,6 +642,25 @@ impl Plan {
                 o.push_str(r#",{"k":"el","p":{"tag":"div","class":""#);
                 o.push_str(cls.trim_start());
                 let _ = write!(o, r#"","key":"{}:{}","actions":{{"click":"c","dblclick":"edit-cell"}}"#, row_no, self.vcols[ci] + 1);
+                // Sheet-wide restrictions are emitted once in meta.json, not per grid item.
+                if sh.readonly.is_none() {
+                    let col = self.vcols[ci];
+                    let why = if real[g] != 0 { Reason::Merge } else {
+                        match sh.ranges.at(row_no, col) {
+                            Reason::None => match cell {
+                                Some(c) if c.reason != Reason::None => c.reason,
+                                _ if grid[g] as usize >= st.xfs.len() => Reason::Special,
+                                Some(Cell { val: Val::Shared(id), .. }) => ctx.strings.reason(*id),
+                                Some(_) => Reason::None,
+                                None => sh.gap_reason(row, col),
+                            },
+                            reason => reason,
+                        }
+                    };
+                    if let Some(s) = why.text() {
+                        let _ = write!(o, r#","readonlyReason":"{s}""#);
+                    }
+                }
                 // The pane only needs non-default occupancy rules when a draft opens or closes
                 // a gap. An ordinary number or empty cell needs no extra metadata.
                 let styled = grid[g] != 0 || xf.visible() || link.is_some();
@@ -981,6 +1002,34 @@ mod tests {
     }
 
     #[test]
+    fn edit_reasons_follow_source_cells_and_ranges_not_display_values() {
+        let f = fx(&ws(r#"<dimension ref="B1:P4"/><sheetData>
+<row r="1"><c r="A1"><v>7</v></c><c r="B1" s="5"><v>45000</v></c>
+<c r="C1" t="s"><v>0</v></c><c r="D1" t="inlineStr"><is><r><t>unstyled run</t></r></is></c>
+<c r="E1" t="b"><v>1</v></c><c r="F1" t="d"><v>2024-01-01</v></c><c r="G1" t="e"><v>#REF!</v></c>
+<c r="H1" vm="1"><v>9</v></c><c r="I1"><f t="array" ref="$I$1:$J$2">B1+1</f><v>6</v></c>
+<c r="K1"><f t="shared" ref="K1:L1" si="0">1</f><v>1</v></c><c r="L1"><f t="shared" si="0"/></c>
+<c r="P1"><v>1</v></c></row><row r="2" spans="2:15"/><row r="4"><c r="P4"><v>4</v></c></row>
+</sheetData><mergeCells><mergeCell ref="M1:N1"/></mergeCells>
+<hyperlinks><hyperlink ref="O1" location="Sheet2!A1"/></hyperlinks>
+<dataValidations><dataValidation sqref="B2 D2:E2"/></dataValidations>
+<extLst><x:dataValidation xmlns:x="urn:ext"><x:sqref>F2 G2</x:sqref></x:dataValidation></extLst>"#),
+            r#"<sst><si><r><t>flat but not plain</t></r></si></sst>"#);
+        let v = render(&f, 0);
+        let why = |key: &str| &grid(&v)["c"].as_array().unwrap().iter()
+            .find(|n| n["p"]["key"] == key).unwrap()["p"]["readonlyReason"];
+        for key in ["1:1","1:2","2:3"] { assert!(why(key).is_null(), "{key}"); }
+        for (key,reason) in [("1:3",Reason::Rich), ("1:4",Reason::Rich), ("1:5",Reason::Bool),
+            ("1:6",Reason::Date), ("1:7",Reason::Error), ("1:8",Reason::Special), ("1:9",Reason::Formula),
+            ("2:10",Reason::Formula), ("1:11",Reason::Formula), ("1:12",Reason::Formula),
+            ("1:13",Reason::Merge), ("1:15",Reason::Link), ("2:2",Reason::Validation),
+            ("2:4",Reason::Validation), ("2:5",Reason::Validation), ("2:6",Reason::Validation),
+            ("2:7",Reason::Validation), ("2:1",Reason::Gap), ("2:16",Reason::Gap), ("3:2",Reason::Gap)] {
+            assert_eq!(why(key).as_str(), reason.text(), "{key}");
+        }
+    }
+
+    #[test]
     fn header_letters_widths_and_row_numbers() {
         let f = fx(
             &ws(
@@ -1311,11 +1360,13 @@ b</t></si></sst>"#,
         let c = cells(&r0[49]);
         assert!(has(c[0], "gr2"), "{}", class(c[0]));
         assert_eq!((text(c[0]), key(c[0])), ("1", "49:1"));
+        assert_eq!(c[0]["p"]["readonlyReason"], "合并单元格仅供预览");
         assert_eq!(cells(&r0[50]).len(), 99);
         // part 1: rows 51, 52 → continuation: empty cell spanning 2 rows, row 52 has 99 cells
         let c = cells(&r1[1]);
         assert!(has(c[0], "gr2"), "{}", class(c[0]));
         assert_eq!((text(c[0]), key(c[0])), ("", "51:1"));
+        assert_eq!(c[0]["p"]["readonlyReason"], "合并单元格仅供预览");
         assert_eq!(cells(&r1[1]).len(), 100);
         assert_eq!(cells(&r1[2]).len(), 99);
     }
@@ -1374,7 +1425,7 @@ b</t></si></sst>"#,
         plan.render_part(
             &ctx,
             0,
-            &["含条件格式（未显示）".to_string()],
+            &["仅显示前 200 行（共 300 行）".to_string()],
             r#"{"k":"el","p":{"tag":"div","class":"xs"}}"#,
             false,
             &mut json,

@@ -19,7 +19,8 @@ fn allow(id:u16,d:&[u8])->bool {
 }
 struct Sheet {bound:usize, start:usize, name:String}
 pub(super) struct Info {bytes:Vec<u8>, sheets:Vec<Sheet>, sst:Option<usize>, pub writable:bool}
-pub(super) fn scan(mut f:&File)->Res<Info> {
+pub(super) fn scan(f:&File)->Res<Info> { scan_with(f, |_,_,_| {}) }
+pub(super) fn scan_with(mut f:&File, mut formula:impl FnMut(usize,u16,u16))->Res<Info> {
     f.seek(SeekFrom::Start(0)).map_err(ioerr)?;let mut c=cfb::CompoundFile::open(f).map_err(ioerr)?;
     let name=if c.is_stream("Workbook"){"Workbook"}else{"Book"};
     let mut writable=name=="Workbook" && c.walk().all(|e|e.is_root() || e.is_stream() && e.name()==name);
@@ -52,8 +53,8 @@ pub(super) fn scan(mut f:&File)->Res<Info> {
         }
         at=end;if id==0xa{break;}
     }
-    let mut total=0u64;let mut sheet_starts:Vec<_>=sheets.iter().map(|s|s.start).collect();sheet_starts.sort_unstable();
-    for (si,&start) in sheet_starts.iter().enumerate(){
+    let mut total=0u64;let mut sheet_starts:Vec<_>=sheets.iter().enumerate().map(|(i,s)|(s.start,i)).collect();sheet_starts.sort_unstable();
+    for (si,&(start,book_index)) in sheet_starts.iter().enumerate(){
         if start<at{return Err(INVALID.into());}writable &= start==at;at=start;
         let (id,d,_)=record(b,at)?;if id!=0x809{return Err(INVALID.into());}writable &= u16at(d,2)?==0x10;
         let mut depth=0;let(mut minr,mut minc,mut maxr,mut maxc)=(u16::MAX,u16::MAX,0,0);
@@ -69,10 +70,11 @@ pub(super) fn scan(mut f:&File)->Res<Info> {
             if expanded>64*1024*1024{return Err(BIG.into());}
             if matches!(id,0x203|0x204|0xd6|0x205|0x27e|0xfd|0xbd|0x6) {
                 let r=u16at(d,0)?;let c=u16at(d,2)?;let last=if id==0xbd{u16at(d,d.len().checked_sub(2).ok_or(INVALID)?)?}else{c};
+                if id==0x6 {formula(book_index,r,c);}
                 if last<c || last>255{return Err(INVALID.into());} minr=minr.min(r);minc=minc.min(c);maxr=maxr.max(r);maxc=maxc.max(last);
             } else if id==0x207 {minr=0;minc=0;} // malformed string without a preceding formula defaults to A1
             at=end;if id==0xa{depth-=1;if depth==0{break;}}
-            if sheet_starts.get(si+1).is_some_and(|p|at>=*p){return Err(INVALID.into());}
+            if sheet_starts.get(si+1).is_some_and(|p|at>=p.0){return Err(INVALID.into());}
         }
         if minr<=maxr {total+=(1+u64::from(maxr-minr))*(1+u64::from(maxc-minc));if total>2_000_000{return Err(BIG.into());}}
     }

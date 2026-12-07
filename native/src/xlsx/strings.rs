@@ -1,5 +1,6 @@
 //! `xl/sharedStrings.xml` and inline strings: plain text plus rich-text runs.
 
+use super::eligibility::{Reason, EDIT_XML_LIMIT};
 use super::styles::{ColorCtx, Font};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
@@ -17,6 +18,7 @@ pub struct Run {
 pub struct Si {
     pub text: String,
     pub runs: Vec<Run>,
+    pub(super) reason: Reason,
 }
 
 /// The shared string table, compact: all text in one arena, rich runs on the side.
@@ -25,6 +27,7 @@ pub struct Strings {
     text: String,
     spans: Vec<(u32, u32)>,
     rich: HashMap<u32, Vec<Run>>,
+    reasons: Vec<Reason>,
 }
 
 impl Strings {
@@ -42,8 +45,13 @@ impl Strings {
         self.rich.get(&i).map(|v| v.as_slice())
     }
 
+    pub(super) fn reason(&self, i: u32) -> Reason {
+        self.reasons.get(i as usize).copied().unwrap_or(Reason::Special)
+    }
+
     pub fn parse(bytes: &[u8], ctx: &ColorCtx) -> Strings {
         let mut st = Strings::default();
+        let editable_size = bytes.len() <= EDIT_XML_LIMIT;
         let mut r = Reader::from_reader(bytes);
         loop {
             match r.read_event() {
@@ -53,12 +61,14 @@ impl Strings {
                     st.text.push_str(&si.text);
                     let idx = st.spans.len() as u32;
                     st.spans.push((start, si.text.len() as u32));
+                    if editable_size { st.reasons.push(if has_attrs(&e) { Reason::Special } else { si.reason }); }
                     if !si.runs.is_empty() {
                         st.rich.insert(idx, si.runs);
                     }
                 }
                 Ok(Event::Empty(e)) if e.local_name().as_ref() == b"si" => {
                     st.spans.push((st.text.len() as u32, 0));
+                    if editable_size { st.reasons.push(if has_attrs(&e) { Reason::Special } else { Reason::None }); }
                 }
                 Ok(Event::Eof) | Err(_) => break,
                 _ => {}
@@ -88,6 +98,10 @@ fn apply_font(font: &mut Font, e: &BytesStart, ctx: &ColorCtx) {
     font.apply(&name, &|k| attrs.iter().find(|(kk, _)| kk == k).map(|(_, v)| v.clone()), ctx);
 }
 
+pub(super) fn has_attrs(e: &BytesStart) -> bool {
+    e.attributes().flatten().any(|a| !matches!(a.key.as_ref(), b"xmlns") && !a.key.as_ref().starts_with(b"xmlns:"))
+}
+
 /// Reads the children of a `<si>` / `<is>` up to its end tag (`end` is the local name).
 pub fn read_si(r: &mut Reader<&[u8]>, ctx: &ColorCtx, end: &[u8]) -> Si {
     let mut si = Si::default();
@@ -97,9 +111,30 @@ pub fn read_si(r: &mut Reader<&[u8]>, ctx: &ColorCtx, end: &[u8]) -> Si {
     let mut has_rpr = false;
     let mut font = Font::default();
     let mut run = String::new();
+    let mut seen_text = false;
     loop {
-        match r.read_event() {
-            Ok(Event::Start(e)) => match e.local_name().as_ref() {
+        let event = r.read_event();
+        let empty = matches!(&event, Ok(Event::Empty(_)));
+        match event {
+            Ok(Event::Start(e) | Event::Empty(e)) => {
+                // The renderer may collapse unstyled runs; the inspector still considers
+                // every <r>, phonetic run, extra child or non-space attribute non-plain.
+                match e.local_name().as_ref() {
+                    b"t" if !seen_text && !in_run => {
+                        seen_text = true;
+                        if e.attributes().flatten().any(|a| !matches!(a.key.as_ref(), b"xml:space" | b"xmlns") && !a.key.as_ref().starts_with(b"xmlns:")) {
+                            si.reason = Reason::Special;
+                        }
+                    }
+                    b"r" | b"rPh" => si.reason = Reason::Rich,
+                    _ if si.reason == Reason::None => si.reason = Reason::Special,
+                    _ => {}
+                }
+                if empty {
+                    if in_rpr { apply_font(&mut font, &e, ctx); }
+                    continue;
+                }
+                match e.local_name().as_ref() {
                 b"t" => in_t = true,
                 b"r" => {
                     in_run = true;
@@ -116,10 +151,6 @@ pub fn read_si(r: &mut Reader<&[u8]>, ctx: &ColorCtx, end: &[u8]) -> Si {
                 }
                 _ if in_rpr => apply_font(&mut font, &e, ctx),
                 _ => {}
-            },
-            Ok(Event::Empty(e)) => {
-                if in_rpr {
-                    apply_font(&mut font, &e, ctx);
                 }
             }
             Ok(Event::Text(t)) if in_t => {
@@ -150,11 +181,15 @@ pub fn read_si(r: &mut Reader<&[u8]>, ctx: &ColorCtx, end: &[u8]) -> Si {
                 n if n == end => break,
                 _ => {}
             },
+            Ok(Event::Comment(_) | Event::PI(_)) => si.reason = Reason::Special,
+            Ok(Event::Text(t)) if !t.iter().all(u8::is_ascii_whitespace) => si.reason = Reason::Special,
             Ok(Event::Eof) | Err(_) => break,
             _ => {}
         }
     }
-    si.text = unescape_x(si.text);
+    let mut invalid = false;
+    si.text = decode_x(si.text, &mut invalid);
+    if invalid || si.text.len() > 32767 && si.text.encode_utf16().count() > 32767 { si.reason = Reason::Special; }
     if si.runs.iter().all(|r| r.class.is_empty()) {
         si.runs.clear();
     } else {
@@ -165,6 +200,15 @@ pub fn read_si(r: &mut Reader<&[u8]>, ctx: &ColorCtx, end: &[u8]) -> Si {
 
 /// Decodes Excel's `_xHHHH_` escapes for control characters (`_x000D_` → CR).
 pub fn unescape_x(s: String) -> String {
+    decode_x(s, &mut false)
+}
+
+fn escaped(s: &[u8]) -> Option<u16> {
+    if s.len() < 7 || !s.starts_with(b"_x") || s[6] != b'_' || !s[2..6].iter().all(u8::is_ascii_hexdigit) { return None; }
+    u16::from_str_radix(std::str::from_utf8(&s[2..6]).ok()?, 16).ok()
+}
+
+fn decode_x(s: String, invalid: &mut bool) -> String {
     if !s.contains("_x") {
         return s;
     }
@@ -173,19 +217,23 @@ pub fn unescape_x(s: String) -> String {
     let mut i = 0;
     let mut last = 0;
     while i < b.len() {
-        if b[i] == b'_'
-            && i + 7 <= b.len()
-            && b[i + 1] == b'x'
-            && b[i + 6] == b'_'
-            && b[i + 2..i + 6].iter().all(|c| c.is_ascii_hexdigit())
-        {
-            if let Some(c) = u32::from_str_radix(&s[i + 2..i + 6], 16).ok().and_then(char::from_u32) {
+        if let Some(unit) = escaped(&b[i..]) {
+            let mut end = i + 7;
+            let cp = if (0xd800..=0xdbff).contains(&unit) {
+                escaped(&b[end..]).filter(|u| (0xdc00..=0xdfff).contains(u)).map(|lo| {
+                    end += 7;
+                    0x10000 + ((u32::from(unit) - 0xd800) << 10) + u32::from(lo) - 0xdc00
+                })
+            } else { Some(u32::from(unit)) };
+            if let Some(c) = cp.and_then(char::from_u32) {
+                *invalid |= matches!(c, '\u{fffe}' | '\u{ffff}') || c < ' ' && !matches!(c, '\t' | '\r' | '\n');
                 out.push_str(&s[last..i]);
                 out.push(c);
-                i += 7;
+                i = end;
                 last = i;
                 continue;
             }
+            *invalid = true;
         }
         i += 1;
     }

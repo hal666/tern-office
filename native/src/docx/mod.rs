@@ -349,13 +349,13 @@ pub fn render(pkg: &mut Package, out: &mut Out, source: Option<(&std::path::Path
     cx.avail = first_geom.content_width();
     if let Some(s) = sect0 {
         if let Some(nodes) = cx.header_footer(s, "headerReference") {
-            let n = Node::el("div").class("hf");
+            let n = Node::el("div").class("hf").prop("wordReason", "header");
             let n = nodes.into_iter().fold(n, |n, c| n.child(c));
             head.push(mk_block(n, 0));
             head.push(mk_block(Node::el("div").class("hfr"), 0));
         }
         if let Some(nodes) = cx.header_footer(s, "footerReference") {
-            let n = Node::el("div").class("hf");
+            let n = Node::el("div").class("hf").prop("wordReason", "footer");
             let n = nodes.into_iter().fold(n, |n, c| n.child(c));
             foot.push(mk_block(Node::el("div").class("hfr"), last_sec));
             foot.push(mk_block(n, last_sec));
@@ -408,7 +408,7 @@ pub fn render(pkg: &mut Package, out: &mut Out, source: Option<(&std::path::Path
             }
         }
         if segs.is_empty() {
-            segs.push((0, Node::el("div").class(&first_geom.class()).child(Node::el("p").text("\u{00A0}"))));
+            segs.push((0, Node::el("div").class(&first_geom.class()).child(Node::el("p").text("\u{00A0}").prop("wordBlank", true))));
         }
         let mut root = Node::el("div").class("opv opd");
         for (_, pg) in segs {
@@ -421,7 +421,7 @@ pub fn render(pkg: &mut Package, out: &mut Out, source: Option<(&std::path::Path
     if ranges.is_empty() {
         let root = Node::el("div")
             .class("opv opd")
-            .child(Node::el("div").class(&first_geom.class()).child(Node::el("p").text("\u{00A0}")));
+            .child(Node::el("div").class(&first_geom.class()).child(Node::el("p").text("\u{00A0}").prop("wordBlank", true)));
         cx.out.write_part("part-0", root)?;
         parts_meta.push(json!({ "file": "part-0", "label": "1" }));
     }

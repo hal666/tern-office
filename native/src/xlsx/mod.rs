@@ -8,6 +8,7 @@
 //! * `drawing` — pictures and charts anchored in a sheet
 
 mod drawing;
+mod eligibility;
 mod legacy;
 pub mod numfmt;
 mod sheet;
@@ -35,15 +36,20 @@ struct SheetOut {
     cols: u32,
     parts: Vec<(String, String)>,
     notes: Vec<String>,
+    readonly: Option<&'static str>,
+    has_formulas: bool,
 }
 
 impl SheetOut {
     fn into_meta(self, name: &str, state: &str) -> Value {
-        json!({
+        let mut meta = json!({
             "name": name, "state": state, "rows": self.rows, "cols": self.cols,
             "parts": self.parts.into_iter().map(|(file, label)| json!({ "file": file, "label": label })).collect::<Vec<_>>(),
             "notes": self.notes,
-        })
+        });
+        let why = if state != "visible" { Some("隐藏工作表仅供预览") } else { self.readonly };
+        if let Some(why) = why { meta["readonlyReason"] = json!(why); }
+        meta
     }
 }
 
@@ -90,6 +96,7 @@ pub fn render(pkg: &mut Package, out: &mut Out) -> Result<Value, String> {
 
     let sheets_el = child(root, "x", "sheets").ok_or("工作簿中没有工作表")?;
     let mut sheets = Vec::new();
+    let mut has_formulas = false;
     for (si, n) in elems(sheets_el).filter(|n| is(*n, "x", "sheet")).enumerate() {
         let name = n.attribute("name").unwrap_or("Sheet");
         let state = match n.attribute("state") {
@@ -109,18 +116,19 @@ pub fn render(pkg: &mut Package, out: &mut Out) -> Result<Value, String> {
             }
             Some(_) => message_sheet(pkg, out, si, "此类工作表（对话框 / 宏表）不支持预览", None),
         }?;
+        has_formulas |= res.has_formulas;
         sheets.push(res.into_meta(name, state));
     }
-    workbook_meta(sheets, active)
+    workbook_meta(sheets, active, has_formulas)
 }
 
-fn workbook_meta(sheets: Vec<Value>, active: usize) -> Result<Value, String> {
+fn workbook_meta(sheets: Vec<Value>, active: usize, has_formulas: bool) -> Result<Value, String> {
     if sheets.is_empty() {
         return Err("工作簿中没有工作表".into());
     }
     let visible = |i: usize| sheets.get(i).is_some_and(|s| s["state"] == "visible");
     let active = if visible(active) { active } else { (0..sheets.len()).find(|i| visible(*i)).unwrap_or(0) };
-    Ok(json!({ "kind": "xlsx", "active": active, "sheets": sheets, "notes": Vec::<String>::new() }))
+    Ok(json!({ "kind": "xlsx", "active": active, "sheets": sheets, "hasFormulas": has_formulas, "notes": Vec::<String>::new() }))
 }
 
 /// A sheet shown as a single message (chart sheets, unreadable sheets), plus its drawing if any.
@@ -154,7 +162,8 @@ fn write_message(out: &Out, si: usize, msg: &str, nodes: Vec<Node>) -> Result<Sh
     }
     let file = format!("s{si}-0");
     out.write_part(&file, root)?;
-    Ok(SheetOut { rows: 0, cols: 0, parts: vec![(file, "1".into())], notes: vec![msg.to_string()] })
+    Ok(SheetOut { rows: 0, cols: 0, parts: vec![(file, "1".into())], notes: vec![msg.to_string()],
+        readonly: Some("此工作表不能轻编辑"), has_formulas: false })
 }
 
 fn worksheet(
@@ -190,12 +199,13 @@ fn worksheet(
             plan.notes.push(format!("含 {} 个形状或文本框（未显示）", dr.shapes));
         }
     }
-    if sh.has_cf {
-        plan.notes.push("含条件格式（未显示）".into());
-    }
     // The grid appends the drawing's children, without the array's outer brackets.
     let extra = extra.as_ref().map_or("", |array| &array[1..array.len() - 1]);
-    write_parts(&ctx, plan, extra, &files, out, si)
+    let mut sheet = write_parts(&ctx, plan, extra, &files, out, si)?;
+    if sh.has_cf {
+        sheet.notes.push("含条件格式（未显示）".into());
+    }
+    Ok(sheet)
 }
 
 fn write_parts(ctx: &Ctx, plan: Plan, extra: &str, files: &[String], out: &Out, si: usize) -> Result<SheetOut, String> {
@@ -234,7 +244,8 @@ fn write_parts(ctx: &Ctx, plan: Plan, extra: &str, files: &[String], out: &Out, 
     let parts = (0..nparts)
         .map(|i| (format!("s{si}-{i}"), if plan.parts.is_empty() { "1".into() } else { plan.label(i) }))
         .collect();
-    Ok(SheetOut { rows: plan.used_rows, cols: plan.used_cols, parts, notes: plan.notes })
+    Ok(SheetOut { rows: plan.used_rows, cols: plan.used_cols, parts, notes: plan.notes,
+        readonly: ctx.sheet.readonly, has_formulas: ctx.sheet.has_formulas })
 }
 
 #[cfg(test)]
@@ -338,7 +349,7 @@ mod tests {
             ),
             ("xl/media/image1.png", png()),
             ("xl/worksheets/sheet2.xml", s(format!(r#"<worksheet {NS}><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>"#))),
-            ("xl/worksheets/sheet3.xml", s(format!(r#"<worksheet {NS}><sheetData/></worksheet>"#))),
+            ("xl/worksheets/sheet3.xml", s(format!(r#"<worksheet {NS}><sheetData/><sheetProtection sheet="1"/></worksheet>"#))),
             ("xl/chartsheets/sheet1.xml", s(format!(r#"<chartsheet {NS}><drawing r:id="rId1"/></chartsheet>"#))),
         ]
     }
@@ -352,12 +363,15 @@ mod tests {
         let mut out = Out::new(dir.clone());
         let meta = render(&mut pkg, &mut out).unwrap();
         assert_eq!(meta["kind"], "xlsx");
+        assert_eq!(meta["hasFormulas"], true);
         let sheets = meta["sheets"].as_array().unwrap();
         assert_eq!(sheets.len(), 4);
         // activeTab=1 is hidden → first visible
         assert_eq!(meta["active"], 0);
         assert_eq!(sheets[0]["name"], "数据");
         assert_eq!(sheets[1]["state"], "hidden");
+        assert_eq!(sheets[1]["readonlyReason"], "隐藏工作表仅供预览");
+        assert!(sheets[0].get("readonlyReason").is_none());
         assert_eq!(sheets[0]["rows"], 2);
         assert_eq!(sheets[0]["cols"], 3);
         let notes: Vec<&str> = sheets[0]["notes"].as_array().unwrap().iter().filter_map(|n| n.as_str()).collect();
@@ -368,6 +382,7 @@ mod tests {
 
         let part: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("s0-0.json")).unwrap()).unwrap();
         let s = part["node"].to_string();
+        assert!(!s.contains("含条件格式（未显示）"), "the sheet notice belongs in the notes badge, not above the grid");
         // date1904: serial 0 in style 14 is 1904/1/1
         assert!(s.contains("1904/1/1"), "{s}");
         assert!(s.contains("1,234.50"), "{s}");
@@ -387,6 +402,7 @@ mod tests {
         let e: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("s3-0.json")).unwrap()).unwrap();
         assert!(e["node"].to_string().contains("没有可显示的数据"));
         assert_eq!(sheets[3]["parts"][0]["label"], "1");
+        assert_eq!(sheets[3]["readonlyReason"], eligibility::PROTECTED);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

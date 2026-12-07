@@ -1,5 +1,6 @@
 --!strict
 local grid, grid_size, handle, model, native = require("./grid"), require("./grid_size"), require("./size_handle"), require("./model"), require("./native")
+local word_targets = require("./word_targets")
 local M, next_gen, panes = { CROSS_KEY = "crosshair" }, 0, setmetatable({}, { __mode = "v" }) :: any
 
 local function ext_of(s: any): string
@@ -41,21 +42,7 @@ function M.editable_revision(s: any): string?
 	if s.phase ~= "ready" or s.loading or s.saving then return nil end
 	local rev = M.revision(s); return if s.journal.count > 0 and s.journal.revision ~= rev then nil else rev
 end
-local function word_index(root: any): { [number]: any }
-	local by_offset, ordinal = {}, 0
-	local function walk(node: any)
-		local p = node.p
-		if p and p.tag == "p" then
-			ordinal += 1; local k = p.key
-			if type(k) == "string" and p.actions and p.actions.click == "word-select" and string.byte(k, 1) == 119 and string.byte(k, 2) == 112 and not string.find(k, "[^0-9]", 3) then
-				local off = tonumber(string.sub(k, 3)); if off then by_offset[off] = { node = node, offset = off, ordinal = ordinal, class = p.class } end
-			end
-			return
-		end
-		if node.c then for i = 1, #node.c do walk(node.c[i]) end end
-	end
-	walk(root); return by_offset
-end
+M.word_hit, M.word_text = word_targets.hit, word_targets.text
 local function paint_node(node: any, overlays: any, j: any, target: any)
 	local k = node.p.key; local change, old = j.entries[M.entry_key(target)], overlays[k]
 	if change then
@@ -94,7 +81,16 @@ local function read_view(s: any, cx: BlockCx, dir: string, meta: any, part: any)
 	end
 	local ix, sheet = if meta.kind == "xlsx" then grid.index(node) else nil, meta.sheets and meta.sheets[s.sheet]
 	if ix and sheet then grid_size.mount(ix, s.layout and s.layout.sheets[sheet.name]) end
-	local v = { part = part, node = node, class = (node.p and node.p.class) or "opv", sheet = sheet and sheet.name, grid = ix, word = if meta.kind == "docx" and M.revision(s) ~= nil then word_index(node) else nil, overlays = {}, reusable = reusable }
+	local word, named
+	if meta.kind == "docx" then
+		local reason = meta.readonlyReason
+		if not reason and not M.revision(s) then
+			local ext = ext_of(s)
+			reason = if ext == "doc" or ext == "docx" then "此文档只支持预览，不能在窗格内编辑。" else "此文件格式只支持预览，不能在窗格内编辑。"
+		end
+		word, named = word_targets.index(node, reason)
+	end
+	local v = { part = part, node = node, class = (node.p and node.p.class) or "opv", sheet = sheet and sheet.name, grid = ix, word = word, word_named = named, overlays = {}, reusable = reusable }
 	if (v.grid or v.word) and s.journal.count > 0 and not M.conflict(s) then for _, c in s.journal.entries do paint(v, s.journal, c) end end
 	return v, nil
 end
@@ -164,7 +160,10 @@ function M.move(s: any, cx: BlockCx, dr: number, dc: number): boolean
 	local t = grid.cell(nix, row, cur.c) or grid.cell(nix, row, nix.cols[1])
 	return M.choose(s, if t then { kind = "cell", r = t.r, c = t.c } else nil)
 end
-local function copy_cell(s: any, cx: BlockCx): boolean
+function M.copy_selection(s: any, cx: BlockCx): boolean
+	if s.paragraph then
+		cx:copy(M.word_text(s.paragraph)); cx:toast("success", "已复制" .. M.word_label(s.part, s.paragraph)); return true
+	end
 	local ix, sel = s.visible and s.visible.grid, s.sel
 	local cell = if ix and sel and sel.kind == "cell" then grid.cell(ix, sel.r, sel.c) else nil; if not cell then return false end
 	cx:copy(grid.text(cell)); cx:toast("success", "已复制 " .. grid.address(cell.r, cell.c)); return true
@@ -173,13 +172,13 @@ function M.toggle_cross(s: any): boolean s.cross = not s.cross; pcall(tern.kv.se
 local function zoom(s: any, dir: number): boolean local z = if dir == 0 then 100 else model.zoom_step(s.zoom, dir); if z == s.zoom then return false end; s.zoom = z; return true end
 function M.key(s: any, k: Key, cx: BlockCx): boolean
 	local name = k.name
-	if (k.ctrl or k.meta) and not k.alt and not k.shift and name == "c" then return copy_cell(s, cx) end
+	if (k.ctrl or k.meta) and not k.alt and not k.shift and name == "c" then return M.copy_selection(s, cx) end
 	if k.meta or k.ctrl then return false end
 	local ch = if type(k.text) == "string" and #k.text == 1 and string.byte(k.text) > 32 then k.text else name
 	local meta, ix = s.meta, s.visible and s.visible.grid
 	if ix and (name == "up" or name == "down" or name == "left" or name == "right") then return M.move(s, cx, if name == "down" then 1 elseif name == "up" then -1 else 0, if name == "right" then 1 elseif name == "left" then -1 else 0)
 	elseif name == "escape" then if s.paragraph then M.word_mark(s.paragraph, nil); s.paragraph = nil; return true end; return if s.sel then M.choose(s, nil) else false
-	elseif ch == "h" and ix then return M.toggle_cross(s) elseif ch == "y" then return copy_cell(s, cx) end
+	elseif ch == "h" and ix then return M.toggle_cross(s) elseif ch == "y" then return M.copy_selection(s, cx) end
 	if ch == "r" then M.render(s, cx, true)
 	elseif ch == "]" or ch == "n" or ch == "right" then return go_part(s, cx, s.part + 1)
 	elseif ch == "[" or ch == "p" or ch == "left" then return go_part(s, cx, s.part - 1)

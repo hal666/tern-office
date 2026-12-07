@@ -1,6 +1,7 @@
 --!strict
 local advanced = require("./lib/advanced")
 local edit = require("./lib/edit")
+local pane_menu = require("./lib/pane_menu")
 local preview = require("./lib/preview")
 local view = require("./lib/view")
 
@@ -9,6 +10,7 @@ tern.block.define("doc", {
 	init = function(cx, args, saved) local s = preview.new(cx.pane, args, saved); preview.render(s, cx); return s end,
 	title = view.title,
 	view = function(s, cx)
+		pane_menu.attach(s)
 		local res = view.render(s)
 		local f = s.destination or (s.draft and s.draft.field)
 		local id = if f then "dock.edit." .. f.key else nil
@@ -17,6 +19,7 @@ tern.block.define("doc", {
 	end,
 	key = edit.key,
 	event = function(s, ev, cx)
+		if pane_menu.event(s, ev, cx) then return end
 		if ev.ev == "action" and ev.act == "heading" and not s.saving and not s.review and not s.destination and not s.draft then preview.action(s, ev, cx); return end
 		if edit.event(s, ev, cx) then return end
 		if ev.ev == "change" then preview.resize_axis(s, ev); return end

@@ -45,7 +45,7 @@ local function book(path)
 		local out
 		if argv[2] == "render" then
 			table.insert(b.renders, argv[3]); make_part(tab1, "p1", 1, 5); make_part(tab1, "p2", 6, 7); make_part(tab2, "p3", 1, 2)
-			out = { ok = true, dir = dir, meta = { kind = "xlsx", revision = b.revision, readonlyReason = b.reason, saveAsOnly = b.saveAsOnly, sheets = {
+			out = { ok = true, dir = dir, meta = { kind = "xlsx", revision = b.revision, readonlyReason = b.reason, saveAsOnly = b.saveAsOnly, hasFormulas = b.hasFormulas, sheets = {
 				{ name = tab1, parts = { { file = "p1", label = "1–5" }, { file = "p2", label = "6–7" } } },
 				{ name = tab2, parts = { { file = "p3", label = "1–2" } } },
 			} } }
@@ -72,7 +72,7 @@ local function book(path)
 	function b.event(ev) def.event(b.st, ev, cx) end
 	function b.action(act) b.event({ ev = "action", act = act }) end
 	function b.cell(r, c, act) b.event({ ev = "action", id = "main." .. b.st.node_key .. ".0." .. r .. ":" .. c, act = act or "c" }) end
-	function b.sheet(i) b.event({ ev = "select", id = "dock.0.tabs", item = tostring(i) }) end
+	function b.sheet(i) b.event({ ev = "select", id = "dock.nav.tabs", item = tostring(i) }) end
 	function b.view() return def.view(b.st, cx) end
 	function b.input() return find(b.view().dock, function(n) return n.k == "input" end) end
 	function b.visible(r, c) return require("../lib/grid").text(require("../lib/grid").cell(b.st.visible.grid, r, c)) end
@@ -80,6 +80,21 @@ local function book(path)
 	function b.type_cell(r, c, text) b.cell(r, c); b.key("paste", text); env.drain(); b.action("apply") end
 	b.drain, b.cx, b.env = env.drain, cx, env
 	b.open(); return b
+end
+
+-- A native menu pick names the right-clicked cell, not necessarily the selection.
+do
+	local b = book()
+	local function target(r, c) return "main." .. b.st.node_key .. ".0." .. r .. ":" .. c end
+	local function pick(id, command) b.event({ ev = "action", id = id, act = "target", value = command }) end
+	b.view(); b.cell(1, 1); local b1 = target(1, 2)
+	pick(b1, "copy-selection"); eq(b.cx.copied, "甲😀乙", "right click B1 does not copy selected A1")
+	pick(target(1, 1), "begin-edit"); b.drain(); eq(b.input().p.text, "0.5", "menu editing uses raw input")
+	b.key("a", nil, true); b.key("paste", "=1+2")
+	pick(b1, "copy-selection"); eq(b.sel(), "1:1", "a rejected draft cannot silently switch targets")
+	eq(b.input().p.text, "=1+2", "invalid draft is available for correction after a menu pick")
+	b.key("escape"); b.sheet(2); b.cell(1, 1); b.view()
+	pick(b1, "begin-edit"); b.drain(); eq(b.input(), nil, "a delayed menu event cannot edit the next sheet")
 end
 
 -- Geometry belongs to one sheet of this pane, not to a part or a cell edit.
@@ -102,6 +117,10 @@ do
 	b.action("prev"); eq(width(1), resized, "previous cached part uses the new column width")
 	local hit = id("r2")
 	b.cell(2, 2, "edit-cell"); b.drain()
+	b.key("a", nil, true); b.key("paste", "临时输入"); b.action("undo")
+	eq(b.input().p.text, "原2:2", "toolbar undo stays in the editor, matching Ctrl+Z")
+	b.action("redo"); eq(b.input().p.text, "临时输入", "toolbar redo restores the uncommitted input")
+	b.key("z", nil, true)
 	drag(hit, 0.2)
 	eq(b.input().p.text, "原2:2", "dragging a row leaves the in-progress edit intact")
 	b.key("escape"); eq(b.snapshot().journal, nil, "resizing alone creates no file edits")
@@ -237,7 +256,10 @@ do
 	eq(b.save[3].destination, COPY, "Save As destination unchanged"); eq(b.save[3].changes[1].text,"新值","exact write payload")
 	eq(b.renders[#b.renders], COPY, "rerender saved copy"); eq(b.snapshot().path, COPY, "reopen copy on restore")
 	eq(b.snapshot().journal, nil, "only successful save clears changes"); eq(b.input(), nil, "no dangling path field")
+	assert(has_text(b.view().dock, "已另存为：" .. COPY), "Save As identifies the new active file in the pane")
+	b.hasFormulas = true; b.action("reload"); b.drain()
 	b.type_cell(1,2,"再次修改"); b.key("s", nil, true); b.drain(); eq(b.save[4].revision,"saved1","subsequent save uses new file's revision")
+	assert(has_text(b.view().dock, "已写入原件：报表 副本.xlsx；公式不会在本窗格重算，请用 Excel 或 WPS 打开后计算。"), "overwrite receipt identifies the current file and explains stale formula results")
 	b.key("f12"); assert(b.input(), "F12 opens Save As even when clean"); b.key("escape"); eq(#b.save,4,"cancel does not write")
 end
 
@@ -251,7 +273,7 @@ do
 	b.action("review-discard"); b.action("review-confirm-discard"); b.type_cell(1,1,"重做")
 	b.key("s",nil,true); b.drain(); eq(b.save[1].revision,"external replacement","new draft binds to replacement revision")
 	b.revision = nil; b.reason = "工作簿受保护"; b.action("reload"); b.drain()
-	assert(has_text(b.view().dock,"只读") and not has_text(b.view().dock,b.reason),"toolbar shows just the read-only status")
+	assert(has_text(b.view().dock, "只读") and not has_text(b.view().dock, b.reason), "show read-only state without the explanation")
 	local count = #b.inspect; b.cell(1,1,"edit-cell"); b.key("f2"); eq(#b.inspect,count,"no edit without capability")
 	local other = book([[C:\测试\含宏.xlsm]]); other.cell(1,1,"edit-cell"); other.key("s",nil,true)
 	eq(#other.inspect,0,"other extensions stay read-only even with a revision"); eq(#other.save,0,"cannot save macro workbook")
@@ -288,11 +310,12 @@ do
 	local b = book([[C:\测试\旧清单.XLS]])
 	b.type_cell(1, 1, "保留格式"); b.key("s",nil,true); b.drain()
 	eq(#b.save, 1, "eligible legacy cell is saved through the native writer")
-	b.saveAsOnly = true; b.open(); b.type_cell(1, 2, "另存")
+	b.saveAsOnly, b.hasFormulas = true, true; b.open(); b.type_cell(1, 2, "另存")
 	b.key("s",nil,true); b.drain()
 	eq(#b.save, 1, "copy-only source was not overwritten"); eq(b.input().p.text, [[C:\测试\旧清单 - 副本.xlsx]], "modern copy keeps the full legacy stem")
 	b.key("enter"); b.drain()
 	eq(b.save[2].destination, [[C:\测试\旧清单 - 副本.xlsx]], "writes only after confirming the new filename")
+	assert(has_text(b.view().dock, "已另存为：" .. b.save[2].destination .. "；此副本保留公式的已保存值，不包含公式。"), "values-only export must not promise to recalculate discarded formulas")
 end
 
 print("workbook editing flows ok")

@@ -1,6 +1,7 @@
 //! Offline BIFF cell-data preview. Calamine reads saved values (including formula results),
 //! sheet metadata and merges; it does not expose BIFF display styles or the active tab.
 
+use super::eligibility::Reason;
 use super::sheet::{Cell, Merge, Row, Sheet, Val, MAX_COLS, NO_XF};
 use super::table::row_budget;
 use super::{workbook_meta, write_message, write_parts, Ctx, Plan, Strings, Styles};
@@ -12,7 +13,7 @@ use std::path::Path;
 
 /// Renders a compound-file `.xls` into the same metadata and cached grid parts as `.xlsx`.
 /// Only the stored results are read; never request a VBA project or recalculate formulas.
-pub fn render_xls(path: &Path, out: &mut Out) -> Result<Value, String> {
+pub fn render_xls(path: &Path, out: &mut Out, formulas: &[Vec<(u16, u16)>]) -> Result<Value, String> {
     // Some malformed BIFF records make the upstream decoder index past the record. Keep
     // that failure on the normal error/temporary-cache cleanup path, not a partial preview.
     let mut wb = std::panic::catch_unwind(|| open_workbook::<Xls<_>, _>(path))
@@ -39,9 +40,14 @@ pub fn render_xls(path: &Path, out: &mut Out) -> Result<Value, String> {
         let result = if info.typ == SheetType::WorkSheet {
             let read_error = |e| format!("XLS 工作表「{}」解析失败：{e}", info.name);
             let merges = wb.merge_cells_by_sheet_name(&info.name).map_err(read_error)?;
-            // Xls hands out an owned copy of one dense range at a time. Drop it before the
-            // grid is rendered and do not request another dense range for formula expressions.
-            let (sheet, rows, cols) = adapt(wb.worksheet_range(&info.name).map_err(read_error)?, merges, time, elapsed)?;
+            // Formula positions came from the existing BIFF safety scan. Do not request
+            // another dense Calamine range just to distinguish cached numeric results.
+            let (mut sheet, rows, cols) = adapt(wb.worksheet_range(&info.name).map_err(read_error)?, merges, time, elapsed)?;
+            for &(r,c) in formulas.get(si).into_iter().flatten() {
+                let (row,col) = (u32::from(r) + 1, u32::from(c));
+                sheet.ranges.add(Merge { r0:row, r1:row, c0:col, c1:col }, Reason::Formula);
+            }
+            sheet.ranges.finish();
             let ctx = Ctx::new(&sheet, &styles, &strings, date1904);
             let plan = Plan::from_extent(&ctx, rows, cols);
             write_parts(&ctx, plan, "", &[], out, si)?
@@ -55,13 +61,14 @@ pub fn render_xls(path: &Path, out: &mut Out) -> Result<Value, String> {
         };
         sheets.push(result.into_meta(&info.name, state));
     }
-    workbook_meta(sheets, 0)
+    workbook_meta(sheets, 0, formulas.iter().any(|f| !f.is_empty()))
 }
 
 /// Range indices are relative to its first used cell, not necessarily A1. All BIFF cell
 /// coordinates use 16-bit fields, so converting an inclusive endpoint to a count fits u32.
 fn adapt(range: Range<Data>, merges: Vec<Dimensions>, time: u16, elapsed: u16) -> Result<(Sheet, u32, usize), String> {
     let mut sheet = Sheet::default();
+    sheet.legacy = true;
     let (mut rows, mut cols) = range.end().map_or((0, 0), |(r, c)| (r + 1, c + 1));
     for dim in merges {
         let ((r0, c0), (r1, c1)) = (dim.start, dim.end);
@@ -70,9 +77,7 @@ fn adapt(range: Range<Data>, merges: Vec<Dimensions>, time: u16, elapsed: u16) -
         }
         rows = rows.max(r1 + 1);
         cols = cols.max(c1 + 1);
-        if dim.start != dim.end {
-            sheet.merges.push(Merge { r0: r0 + 1, c0, r1: r1 + 1, c1 });
-        }
+        sheet.merges.push(Merge { r0: r0 + 1, c0, r1: r1 + 1, c1 });
     }
     if cols > MAX_COLS {
         sheet.over_cols = cols;
@@ -108,11 +113,16 @@ fn adapt(range: Range<Data>, merges: Vec<Dimensions>, time: u16, elapsed: u16) -
                         (Val::Err(o, sheet.arena.len() as u32 - o), 0)
                     }
                 };
-                sheet.cells.push(Cell { col: (c0 + dx as u32) as u16, xf, val });
+                let reason = match data {
+                    Data::DateTime(_) | Data::DateTimeIso(_) | Data::DurationIso(_) => Reason::Date,
+                    Data::Bool(_) => Reason::Bool, Data::Error(_) => Reason::Error,
+                    _ => Reason::None,
+                };
+                sheet.cells.push(Cell { col: (c0 + dx as u32) as u16, xf, val, reason });
             }
             let end = sheet.cells.len() as u32;
             if end > start {
-                sheet.rows.push(Row { r: r0 + dy as u32 + 1, start, end, ht: 0.0, hidden: false, xf: NO_XF });
+                sheet.rows.push(Row { r: r0 + dy as u32 + 1, start, end, ht: 0.0, hidden: false, xf: NO_XF, gap_cols: (1, 0) });
             }
         }
     }
@@ -134,9 +144,11 @@ mod tests {
             BiffCell::new((4, 2), data(1.0, ExcelDateTimeType::DateTime)),
             BiffCell::new((4, 3), data(0.5, ExcelDateTimeType::DateTime)),
             BiffCell::new((4, 4), data(1.25, ExcelDateTimeType::TimeDelta)),
+            BiffCell::new((4, 5), Data::Float(4.5)),
+            BiffCell::new((4, 6), Data::String("note".into())),
         ])
         .unwrap();
-        // No cell records beyond the anchor. The taller merged cell must still span to row 7.
+        // No row records below the anchor. The taller merged cell must still span to row 7.
         let (sheet, rows, cols) = adapt(range, vec![Dimensions::new((4, 4), (6, 4))], time, elapsed).unwrap();
         let strings = Strings::default();
         let ctx = Ctx::new(&sheet, &styles, &strings, true);
@@ -149,6 +161,12 @@ mod tests {
         assert_eq!(props("5:3")["text"], "1904/1/2");
         assert_eq!(props("5:4")["text"], "12:00:00");
         assert_eq!(props("5:5")["text"], "30:00:00");
+        assert_eq!(props("5:3")["readonlyReason"], "日期类型仅供预览");
+        assert_eq!(props("5:4")["readonlyReason"], "日期类型仅供预览");
+        assert_eq!(props("5:5")["readonlyReason"], "合并单元格仅供预览");
+        assert_eq!(props("1:1")["readonlyReason"], "旧版工作表只能修改已有文本或数值");
+        assert!(props("5:6").get("readonlyReason").is_none());
+        assert!(props("5:7").get("readonlyReason").is_none());
         assert!(props("5:5")["class"].as_str().unwrap().split_whitespace().any(|c| c == "gr3"));
     }
 
