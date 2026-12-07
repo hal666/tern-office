@@ -15,11 +15,21 @@ tern open "C:\文档\报表.xlsx"
 
 也可以在 Tern 的 Files 面板中点击文件，将文件拖到窗格的分屏提示区，或在 Windows 资源管理器中选择**打开方式 → Tern**。PDF 由 Tern 自带的查看器打开。
 
-更新插件：
+更新到 GitHub 仓库中的版本，可在任意目录运行：
+
+```powershell
+tern plugin install github.com/hal666/tern-office --force
+```
+
+**本地开发**时，安装本地修改需在插件根目录（包含 `plugin.toml` 的文件夹）运行：
 
 ```powershell
 tern plugin install . --force
 ```
+
+`tern` 加入 `PATH` 后可以在任意目录调用，但 `.` 表示**当前文件夹**，不是插件名。在源码目录之外运行时，需将 `.` 换成你自己的本地插件路径。GitHub 命令安装的是仓库版本，不包含尚未发布的本地修改。
+
+`--force` 只覆盖已安装的同 ID 插件，不是全局安装开关。更新后重新打开文档即可生效。
 
 
 ## 原生窗格支持哪些格式？

@@ -15,11 +15,21 @@ tern open "C:\Documents\report.xlsx"
 
 You can also click a document in Tern’s Files panel, drop it on a pane’s split target, or choose **Open with → Tern** in Windows Explorer. PDFs open in Tern’s own viewer.
 
-update：
+Update to the version in the GitHub repository, from any directory:
+
+```powershell
+tern plugin install github.com/hal666/tern-office --force
+```
+
+For **local development**, install your local changes from the plugin's root directory (the folder containing `plugin.toml`):
 
 ```powershell
 tern plugin install . --force
 ```
+
+`tern` can run from any directory when it is on `PATH`, but `.` means the **current directory**, not the plugin name. Outside the source directory, replace `.` with your own local plugin path. The GitHub command installs the repository version, not unpublished local changes.
+
+`--force` replaces the installed plugin with the same ID; it is not a global-install option. Reopen the document after updating.
 
 ## What opens in the native pane?
 
