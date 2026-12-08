@@ -45,11 +45,10 @@ local function edit_bar(s: any): Node
 	if conflict then
 		items = { ui.el("span", { class = "op-edit-status", text = "原文件版本已变更；保留了 " .. j.count .. " 项未保存修改，未套用。" }), btn("复制更改", "recover", "复制原版本的修改位置和输入值"), btn("修改 " .. j.count .. " 项 / 审阅", "review", "审阅原版本的未保存修改") }
 	elseif dest or draft then
-		local f, label = dest or draft.field, if dest then "另存为" else "编辑中 · " .. edit.address(draft.target)
+		local f, label = dest or draft.field, if dest then "另存为" elseif is_word then "编辑中" else "编辑中 · " .. edit.address(draft.target)
 		table.insert(items, ui.el("span", { class = "op-edit-label", text = label }))
 		if f then
 			table.insert(items, ui.node(if f.multiline then "editor" else "input", { key = f.key, text = f.text, cursor = f.cursor, anchor = f.anchor, grow = 1, variant = "field", maxLines = if f.multiline then 6 else nil, aria = if dest then "新 " .. ext .. " 文件的完整路径" else label .. " 的原始输入", placeholder = if dest then "输入未使用的 " .. ext .. " 路径" elseif f.multiline then "输入段落文字" else "输入值" }))
-			if f.multiline then table.insert(items, muted("Enter 确定 · Shift+Enter 段内换行")) elseif not dest then table.insert(items, muted("Enter 下移 · Tab 右移 · Esc 取消")) end
 			table.insert(items, btn(if dest then "写入新文件" else "确定", "apply", if dest then "另存为，不覆盖已有文件" else "确认输入（Enter）", s.saving))
 		else status("正在读取原始值…") end
 		table.insert(items, btn("取消", "cancel", "取消输入（Esc）", s.saving))

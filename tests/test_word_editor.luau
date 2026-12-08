@@ -111,6 +111,7 @@ local selected, old_hit = w.node("main", "wp220"); assert(selected.p.class:find(
 w.click("dock", "copy-selection"); eq(w.cx.copied, "甲😀乙", "copy paragraph text without the list marker")
 w.click("dock", "begin-edit"); x.action("edit-cell", select(2, x.node("main", "1:1"))); env.drain()
 eq(w.field().k, "editor", "paragraphs use the native multiline composer"); eq(w.field().p.text, "甲😀乙", "inspect excludes rendered list marker")
+eq(w.find("dock", function(n) return n.p and n.p.class == "op-edit-label" end).p.text, "编辑中", "Word edit toolbar omits part and paragraph coordinates")
 eq(x.field().k, "input", "spreadsheet retains single-line input"); eq(x.field().p.text, "0.1", "spreadsheet inspects raw cell value")
 eq(reads[1].req.paragraph, 220, "Word uses XML offset, not visible paragraph ordinal")
 local _, field_id = w.field(); eq(w.focus, field_id, "IME focus matches rendered id")
